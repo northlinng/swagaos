@@ -15,9 +15,9 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
       - run: |
-          name=swagaos-linux-x86_64.tar.gz
-          tar -czf "$name" -C target/release swagaos
+          name=tuffos-linux-x86_64.tar.gz
+          tar -czf "$name" -C target/release tuffos
           sha256sum "$name" > "$name.sha256"
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" swagaos-linux-x86_64.tar.gz* --draft --title "SwagaOS $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" tuffos-linux-x86_64.tar.gz* --draft --title "TuffOS $GITHUB_REF_NAME" --generate-notes

@@ -30,12 +30,12 @@ fn main() -> Result<()> {
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "-V" | "--version" => {
-                println!("SwagaOS {}", env!("CARGO_PKG_VERSION"));
+                println!("TuffOS {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             "-h" | "--help" => {
                 println!(
-                    "SwagaOS: рабочий стол в терминале\n\n  swagaos            запуск\n  swagaos --fresh    не восстанавливать окна\n  swagaos --version  версия"
+                    "TuffOS: рабочий стол в терминале\n\n  tuffos            запуск\n  tuffos --fresh    не восстанавливать окна\n  tuffos --version  версия"
                 );
                 return Ok(());
             }

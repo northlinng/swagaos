@@ -1,10 +1,10 @@
 #!/bin/sh
-# Установка SwagaOS. Готовый бинарник из релиза, а если его нет, сборка из исходников.
+# Установка TuffOS. Готовый бинарник из релиза, а если его нет, сборка из исходников.
 # Права root не нужны.
 set -eu
 
 repo=https://github.com/northlinng/swagaos
-name=swagaos-linux-x86_64.tar.gz
+name=tuffos-linux-x86_64.tar.gz
 
 from_release() {
     [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || return 1
@@ -19,10 +19,10 @@ from_release() {
         exit 1
     }
     # Внутри `a || b` оболочка не прерывается по ошибке сама, поэтому проверяем явно.
-    tar -xzf "$tmp/$name" -C "$tmp" swagaos &&
+    tar -xzf "$tmp/$name" -C "$tmp" tuffos &&
         mkdir -p "$HOME/.local/bin" &&
-        install -m 755 "$tmp/swagaos" "$HOME/.local/bin/swagaos" || exit 1
-    echo "Установлено в ~/.local/bin/swagaos"
+        install -m 755 "$tmp/tuffos" "$HOME/.local/bin/tuffos" || exit 1
+    echo "Установлено в ~/.local/bin/tuffos"
 }
 
 from_source() {
@@ -35,7 +35,7 @@ from_source() {
         exit 1
     }
     cargo install --locked --force --git "$repo"
-    echo "Готово. Запуск: swagaos"
+    echo "Готово. Запуск: tuffos"
 }
 
 from_release || from_source

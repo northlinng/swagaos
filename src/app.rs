@@ -72,7 +72,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::SnapRight, "Прижать вправо", "Alt+Right"),
     (Action::NextWindow, "Следующее окно", "Alt+J"),
     (Action::NextWallpaper, "Сменить обои", "Alt+B"),
-    (Action::Quit, "Выйти из SwagaOS", "Ctrl+Q"),
+    (Action::Quit, "Выйти из TuffOS", "Ctrl+Q"),
 ];
 
 /// Встроенные приложения: ключ для дока, подпись и действие.
@@ -879,7 +879,7 @@ mod tests {
     /// Все приложения открываются и рисуются на экранах разного размера без паники.
     #[test]
     fn every_app_draws_at_any_size() {
-        let dir = std::env::temp_dir().join(format!("swagaos-ui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tuffos-ui-{}", std::process::id()));
         for (w, h) in [(120, 40), (40, 12), (10, 5), (2, 2)] {
             let screen = Rect::new(0, 0, w, h);
             let mut app = App::new(screen, dir.clone());
@@ -900,7 +900,7 @@ mod tests {
 
     #[test]
     fn single_instance_apps_are_not_duplicated() {
-        let dir = std::env::temp_dir().join(format!("swagaos-one-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tuffos-one-{}", std::process::id()));
         let mut app = App::new(Rect::new(0, 0, 100, 30), dir);
         app.run(Action::Settings);
         app.run(Action::Settings);

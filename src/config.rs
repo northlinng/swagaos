@@ -1,4 +1,4 @@
-//! Настройки: простой файл `ключ=значение` в ~/.config/swagaos.
+//! Настройки: простой файл `ключ=значение` в ~/.config/tuffos.
 
 use std::fs;
 use std::io;
@@ -120,14 +120,34 @@ pub fn home_dir() -> PathBuf {
 }
 
 pub fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map_or_else(|| home_dir().join(".config"), PathBuf::from)
-        .join("swagaos")
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map_or_else(|| home_dir().join(".config"), PathBuf::from);
+    migrate(&base)
+}
+
+/// До 0.6 проект назывался SwagaOS: переносим настройки и заметки в новый каталог.
+fn migrate(base: &Path) -> PathBuf {
+    let (old, new) = (base.join("swagaos"), base.join("tuffos"));
+    if old.is_dir() && !new.exists() && fs::rename(&old, &new).is_err() {
+        // Перенести не вышло: лучше работать со старым каталогом, чем потерять заметки.
+        return old;
+    }
+    new
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_settings_directory_is_moved() {
+        let base = std::env::temp_dir().join(format!("tuffos-migrate-{}", std::process::id()));
+        fs::create_dir_all(base.join("swagaos")).unwrap();
+        fs::write(base.join("swagaos/notes.md"), "x").unwrap();
+        assert_eq!(migrate(&base), base.join("tuffos"));
+        assert!(base.join("tuffos/notes.md").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn roundtrip() {

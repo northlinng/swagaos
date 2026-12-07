@@ -108,7 +108,7 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
         app,
         &mut x,
         0,
-        "◆ SwagaOS",
+        "◆ TuffOS",
         logo,
         Hit::Run(Action::Spotlight),
     );
