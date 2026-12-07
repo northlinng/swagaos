@@ -78,8 +78,20 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Что показано в списке.
+#[derive(Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Changes,
+    Log,
+    Branches,
+}
+
 #[derive(Default)]
 pub struct Git {
+    view: View,
+    /// Строки истории или имена веток.
+    rows: Vec<String>,
     root: PathBuf,
     branch: String,
     changes: Vec<Change>,
@@ -117,8 +129,61 @@ impl Git {
         self.load_diff();
     }
 
+    fn show(&mut self, view: View) {
+        let args: &[&str] = match view {
+            View::Changes => &[],
+            View::Log => &[
+                "log",
+                "-n",
+                "200",
+                "--pretty=format:%h %ad %an: %s",
+                "--date=short",
+            ],
+            View::Branches => &["branch", "--format=%(refname:short)"],
+        };
+        self.view = view;
+        self.selected = 0;
+        self.offset = 0;
+        if args.is_empty() {
+            return self.refresh();
+        }
+        match git(&self.root, args) {
+            Ok(out) => self.rows = out.lines().map(str::to_string).collect(),
+            Err(e) => {
+                self.rows.clear();
+                self.message = Some(e);
+            }
+        }
+        self.load_diff();
+    }
+
+    fn len(&self) -> usize {
+        match self.view {
+            View::Changes => self.changes.len(),
+            _ => self.rows.len(),
+        }
+    }
+
     fn load_diff(&mut self) {
         self.diff_top = 0;
+        if self.view != View::Changes {
+            self.diff = match (&self.view, self.rows.get(self.selected)) {
+                (View::Log, Some(row)) => {
+                    let hash = row.split_whitespace().next().unwrap_or("HEAD");
+                    git(
+                        &self.root,
+                        &["show", "--stat", "-p", "--no-color", "--no-ext-diff", hash],
+                    )
+                    .unwrap_or_else(|e| e)
+                    .lines()
+                    .take(2000)
+                    .map(|l| l.replace('\t', "    "))
+                    .collect()
+                }
+                _ => Vec::new(),
+            };
+            return;
+        }
         let Some(c) = self.changes.get(self.selected) else {
             self.diff.clear();
             return;
@@ -142,7 +207,7 @@ impl Git {
     }
 
     fn select(&mut self, to: usize) {
-        if to != self.selected && to < self.changes.len() {
+        if to != self.selected && to < self.len() {
             self.selected = to;
             self.load_diff();
         }
@@ -189,7 +254,12 @@ impl Applet for Git {
     }
 
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
-        let list_height = (self.changes.len() as u16).clamp(1, (area.height / 3).max(1));
+        let cap = if self.view == View::Branches {
+            area.height
+        } else {
+            area.height / 3
+        };
+        let list_height = (self.len() as u16).clamp(1, cap.max(1));
         let [head, list, diff, status] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(list_height),
@@ -203,22 +273,28 @@ impl Applet for Git {
             head,
         );
 
-        let lines = self
-            .changes
-            .iter()
-            .map(|c| {
-                let mark = if c.staged() && !c.unstaged() {
-                    "[x]"
-                } else if c.staged() {
-                    "[~]"
-                } else {
-                    "[ ]"
-                };
-                Line::from(format!(" {mark} {}{} {}", c.index, c.tree, c.path))
-            })
-            .collect();
-        if self.changes.is_empty() {
-            f.render_widget(Paragraph::new(" Изменений нет"), list);
+        let lines: Vec<Line> = if self.view == View::Changes {
+            self.changes
+                .iter()
+                .map(|c| {
+                    let mark = if c.staged() && !c.unstaged() {
+                        "[x]"
+                    } else if c.staged() {
+                        "[~]"
+                    } else {
+                        "[ ]"
+                    };
+                    Line::from(format!(" {mark} {}{} {}", c.index, c.tree, c.path))
+                })
+                .collect()
+        } else {
+            self.rows
+                .iter()
+                .map(|r| Line::from(format!(" {r}")))
+                .collect()
+        };
+        if lines.is_empty() {
+            f.render_widget(Paragraph::new(" Пусто"), list);
         }
         let accent = ctx.config.accent_color();
         self.offset = draw_list(f, list, lines, self.selected, self.offset, accent);
@@ -243,7 +319,13 @@ impl Applet for Git {
         let text = match (&self.commit, &self.message) {
             (Some(t), _) => format!(" Сообщение коммита: {t}▏"),
             (None, Some(m)) => format!(" {m}"),
-            (None, None) => " Пробел индекс  c коммит  r обновить  PgUp/PgDn diff".into(),
+            (None, None) => match self.view {
+                View::Changes => {
+                    " Пробел индекс  c коммит  l история  b ветки  P push  U pull".into()
+                }
+                View::Log => " Esc назад  PgUp/PgDn листать".into(),
+                View::Branches => " Enter переключить  Esc назад".into(),
+            },
         };
         f.render_widget(Paragraph::new(text).style(bar.fg(DIM)), status);
     }
@@ -270,9 +352,28 @@ impl Applet for Git {
             KeyCode::Down => self.select(self.selected + 1),
             KeyCode::PageUp => self.diff_top = self.diff_top.saturating_sub(10),
             KeyCode::PageDown => self.diff_top = step(self.diff_top, 10, self.diff.len()),
-            KeyCode::Char(' ') => self.toggle(),
-            KeyCode::Char('r') => self.refresh(),
-            KeyCode::Char('c') => {
+            KeyCode::Esc => self.show(View::Changes),
+            KeyCode::Char('l') => self.show(View::Log),
+            KeyCode::Char('b') => self.show(View::Branches),
+            // push и pull идут в терминале: там можно ввести пароль и видно вывод.
+            KeyCode::Char(c @ ('P' | 'U')) => {
+                let verb = if c == 'P' { "push" } else { "pull --ff-only" };
+                return Request::Run {
+                    title: format!("git {verb}"),
+                    script: format!("git {verb}"),
+                    dir: Some(self.root.clone()),
+                };
+            }
+            KeyCode::Enter if self.view == View::Branches => {
+                if let Some(name) = self.rows.get(self.selected).cloned() {
+                    let result = git(&self.root, &["switch", "--no-guess", &name]);
+                    self.show(View::Changes);
+                    self.message = Some(result.map_or_else(|e| e, |_| format!("Ветка: {name}")));
+                }
+            }
+            KeyCode::Char(' ') if self.view == View::Changes => self.toggle(),
+            KeyCode::Char('r') => self.show(View::Changes),
+            KeyCode::Char('c') if self.view == View::Changes => {
                 if self.changes.iter().any(Change::staged) {
                     self.commit = Some(String::new());
                 } else {
@@ -287,7 +388,7 @@ impl Applet for Git {
     fn click(&mut self, at: Position, _ctx: &mut Ctx) -> Request {
         if self.commit.is_none() && at.y >= 1 {
             let row = self.offset + usize::from(at.y - 1);
-            if row == self.selected && at.x < 5 {
+            if row == self.selected && at.x < 5 && self.view == View::Changes {
                 self.toggle();
             } else {
                 self.select(row);

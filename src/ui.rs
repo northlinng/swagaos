@@ -137,8 +137,16 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
             } else {
                 "%I:%M %p"
             };
+            let mut extra = String::new();
+            if let Some(net) = &app.stats.net {
+                extra.push_str(&format!("⇅ {net}  "));
+            }
+            if let Some((level, charging)) = app.stats.battery {
+                let mark = if charging { "+" } else { "" };
+                extra.push_str(&format!("BAT {level}%{mark}  "));
+            }
             let text = format!(
-                "CPU {:>3.0}%  RAM {:>3.0}%  {} ",
+                "{extra}CPU {:>3.0}%  RAM {:>3.0}%  {} ",
                 app.stats.cpu * 100.0,
                 app.stats.mem_ratio() * 100.0,
                 chrono::Local::now().format(clock)
@@ -150,6 +158,7 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
     if width > 0 {
         let rect = Rect::new(screen.width - width, 0, width, 1);
         f.render_widget(Paragraph::new(right).style(style), rect);
+        app.hits.push((rect, Hit::Run(Action::Quick)));
     }
 }
 

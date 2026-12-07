@@ -21,8 +21,37 @@ pub struct Process {
     pub name: String,
 }
 
+/// Слушающие TCP-порты из /proc/net/tcp и tcp6.
+fn parse_ports(table: &str) -> Vec<u16> {
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut f = line.split_whitespace().skip(1);
+            let local = f.next()?;
+            // Состояние 0A означает LISTEN.
+            if f.nth(1)? != "0A" {
+                return None;
+            }
+            u16::from_str_radix(local.rsplit(':').next()?, 16).ok()
+        })
+        .collect()
+}
+
+fn listening_ports() -> Vec<u16> {
+    let mut ports: Vec<u16> = ["/proc/net/tcp", "/proc/net/tcp6"]
+        .iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .flat_map(|t| parse_ports(&t))
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
 #[derive(Default)]
 pub struct Monitor {
+    ports: Vec<u16>,
     processes: Vec<Process>,
     selected: usize,
     offset: usize,
@@ -75,6 +104,7 @@ impl Applet for Monitor {
         // Выделение держится за процесс, а не за номер строки.
         let pid = self.processes.get(self.selected).map(|p| p.pid);
         self.processes = read_processes();
+        self.ports = listening_ports();
         self.selected = pid
             .and_then(|pid| self.processes.iter().position(|p| p.pid == pid))
             .unwrap_or_else(|| step(self.selected, 0, self.processes.len()));
@@ -85,7 +115,8 @@ impl Applet for Monitor {
     }
 
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
-        let [cpu, mem, info, head, list] = Layout::vertical([
+        let [cpu, mem, info, ports, head, list] = Layout::vertical([
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
@@ -118,6 +149,11 @@ impl Applet for Monitor {
             s.load
         );
         f.render_widget(Paragraph::new(text), info);
+        let listed: Vec<String> = self.ports.iter().map(u16::to_string).collect();
+        f.render_widget(
+            Paragraph::new(format!(" Порты TCP: {}", listed.join(" "))),
+            ports,
+        );
 
         let header = match &self.confirm {
             Some(p) => format!(" Завершить {} (PID {})? y / n", p.name, p.pid),
@@ -166,8 +202,8 @@ impl Applet for Monitor {
     }
 
     fn click(&mut self, at: Position, _ctx: &mut Ctx) -> Request {
-        if at.y >= 4 {
-            let row = self.offset + usize::from(at.y - 4);
+        if at.y >= 5 {
+            let row = self.offset + usize::from(at.y - 5);
             if row < self.processes.len() {
                 self.selected = row;
             }
@@ -183,6 +219,13 @@ impl Applet for Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_listening_ports() {
+        let t =
+            "header\n 0: 00000000:0016 00000000:0000 0A x\n 1: 0100007F:1F90 0100007F:0001 01 x\n";
+        assert_eq!(parse_ports(t), [22]);
+    }
 
     #[test]
     fn status_is_parsed() {

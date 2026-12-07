@@ -15,13 +15,15 @@ use crate::apps::monitor::Monitor;
 use crate::apps::notes::Notes;
 use crate::apps::settings::Settings;
 use crate::apps::store::Store;
-use crate::apps::terminal::{Program, Term};
+use crate::apps::tabs::Tabs;
+use crate::apps::terminal::Program;
 use crate::apps::{Applet, Ctx, Request};
 use crate::catalog;
 use crate::clipboard::{self, History};
 use crate::config::{self, Config, EDITORS};
 use crate::picker::{Item, Pick, Picker};
 use crate::sys::Stats;
+use crate::theme::THEMES;
 use crate::wm::{self, Snap, WORKSPACES, Wm};
 use crate::{projects, session, wallpaper};
 
@@ -37,6 +39,7 @@ pub enum Action {
     Apps,
     Clipboard,
     Projects,
+    Quick,
     Close,
     Minimize,
     Fullscreen,
@@ -60,6 +63,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Apps, "Все приложения", "Alt+P"),
     (Action::Clipboard, "История буфера", "Alt+V"),
     (Action::Projects, "Переключить проект", "Alt+O"),
+    (Action::Quick, "Быстрые настройки", "Alt+Q"),
     (Action::Close, "Закрыть окно", "Alt+W"),
     (Action::Minimize, "Свернуть окно", "Alt+D"),
     (Action::Fullscreen, "Полный экран", "Alt+Z"),
@@ -236,7 +240,15 @@ impl App {
     }
 
     pub fn tick(&mut self) {
+        let before = self.stats.battery;
         self.stats.refresh();
+        // Предупреждаем один раз, когда заряд опускается ниже порога.
+        if let (Some((was, _)), Some((now, false))) = (before, self.stats.battery)
+            && was > 15
+            && now <= 15
+        {
+            self.notify(format!("Батарея садится: {now}%"));
+        }
         self.wm.windows.iter_mut().for_each(|w| w.content.tick());
         self.wm.windows.retain(|w| !w.content.finished());
         if self
@@ -272,7 +284,7 @@ impl App {
     }
 
     fn terminal(&mut self, dir: &Path, program: Program) {
-        match Term::spawn(dir, program) {
+        match Tabs::spawn(dir, program) {
             Ok(t) => self.open(Box::new(t)),
             Err(e) => self.notify(format!("Не удалось запустить: {e}")),
         }
@@ -340,6 +352,10 @@ impl App {
                 } else {
                     self.picker = Some(Picker::new("Проекты", items));
                 }
+            }
+            Action::Quick => {
+                self.refresh_wallpapers();
+                self.picker = Some(Picker::new("Быстрые настройки", self.quick_items()));
             }
             Action::Files => {
                 let files = Files::new(self.cwd.clone(), self.config.show_hidden);
@@ -459,6 +475,7 @@ impl App {
             KeyCode::Char('p') => Action::Apps,
             KeyCode::Char('v') => Action::Clipboard,
             KeyCode::Char('o') => Action::Projects,
+            KeyCode::Char('q') => Action::Quick,
             KeyCode::Char('h') => Action::Spotlight,
             KeyCode::Char('w') => Action::Close,
             KeyCode::Char('d') => Action::Minimize,
@@ -520,6 +537,40 @@ impl App {
         builtin.chain(custom).chain(store).collect()
     }
 
+    fn quick_items(&self) -> Vec<Item> {
+        let item = |label: String, on: bool, pick: Pick| Item {
+            label,
+            hint: if on { "✓".into() } else { String::new() },
+            pick,
+        };
+        let mut items = Vec::new();
+        if catalog::in_path("wpctl") {
+            for (label, args) in [
+                ("Громче", "set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"),
+                ("Тише", "set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
+                ("Звук вкл/выкл", "set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+            ] {
+                items.push(item(label.into(), false, Pick::Volume(args)));
+            }
+        }
+        for (i, (name, _)) in THEMES.iter().enumerate() {
+            items.push(item(
+                format!("Тема: {name}"),
+                i == self.config.theme,
+                Pick::Theme(i),
+            ));
+        }
+        for name in &self.wallpapers {
+            let on = *name == self.config.wallpaper;
+            items.push(item(
+                format!("Обои: {name}"),
+                on,
+                Pick::Wallpaper(name.clone()),
+            ));
+        }
+        items
+    }
+
     /// Закрепляет выбранное приложение в доке или открепляет его.
     fn toggle_pin(&mut self, pick: &Pick) {
         let key = match pick {
@@ -558,6 +609,23 @@ impl App {
                 self.cwd = dir;
             }
             Pick::Program(name, command) => self.start_program(&name, &command),
+            Pick::Wallpaper(name) => {
+                self.config.wallpaper = name;
+                self.handle_request(Request::SaveConfig);
+            }
+            Pick::Theme(theme) => {
+                self.config.theme = theme;
+                self.handle_request(Request::SaveConfig);
+            }
+            Pick::Volume(args) => {
+                let ok = std::process::Command::new("wpctl")
+                    .args(args.split(' '))
+                    .output()
+                    .is_ok_and(|o| o.status.success());
+                if !ok {
+                    self.notify("Не удалось изменить громкость");
+                }
+            }
         }
     }
 

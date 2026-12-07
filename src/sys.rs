@@ -10,6 +10,10 @@ pub struct Stats {
     pub mem_total_kb: u64,
     pub uptime_s: u64,
     pub load: String,
+    /// Интерфейс маршрута по умолчанию.
+    pub net: Option<String>,
+    /// Заряд в процентах и признак зарядки.
+    pub battery: Option<(u8, bool)>,
     prev: (u64, u64),
     last: Option<Instant>,
 }
@@ -57,7 +61,36 @@ impl Stats {
         if let Ok(s) = fs::read_to_string("/proc/loadavg") {
             self.load = s.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
         }
+        self.net = fs::read_to_string("/proc/net/route")
+            .ok()
+            .and_then(|s| default_iface(&s));
+        self.battery = battery();
     }
+}
+
+fn default_iface(route: &str) -> Option<String> {
+    route.lines().skip(1).find_map(|l| {
+        let mut f = l.split_whitespace();
+        let iface = f.next()?;
+        (f.next()? == "00000000").then(|| iface.to_string())
+    })
+}
+
+fn battery() -> Option<(u8, bool)> {
+    fs::read_dir("/sys/class/power_supply")
+        .ok()?
+        .filter_map(Result::ok)
+        .find_map(|e| {
+            if !e.file_name().to_string_lossy().starts_with("BAT") {
+                return None;
+            }
+            let read = |name: &str| fs::read_to_string(e.path().join(name)).ok();
+            let level = read("capacity")?.trim().parse().ok()?;
+            Some((
+                level,
+                read("status").is_some_and(|s| s.trim() == "Charging"),
+            ))
+        })
 }
 
 fn parse_cpu(stat: &str) -> Option<(u64, u64)> {

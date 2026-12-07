@@ -150,6 +150,11 @@ impl Term {
         }
     }
 
+    /// Текущий каталог запущенной программы.
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        std::fs::read_link(format!("/proc/{}/cwd", self.child.process_id()?)).ok()
+    }
+
     fn finish_selection(&mut self) {
         let Some((from, to)) = self.selection.map(ordered) else {
             return;
@@ -289,8 +294,7 @@ impl Applet for Term {
 
     fn session(&self) -> Option<(&'static str, String)> {
         // Редакторы и установщики не перезапускаем.
-        let dir = std::fs::read_link(format!("/proc/{}/cwd", self.child.process_id()?))
-            .unwrap_or_else(|_| self.dir.clone());
+        let dir = self.cwd().unwrap_or_else(|| self.dir.clone());
         self.shell
             .then(|| ("terminal", dir.to_string_lossy().into_owned()))
     }

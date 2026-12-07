@@ -6,6 +6,7 @@ pub mod monitor;
 pub mod notes;
 pub mod settings;
 pub mod store;
+pub mod tabs;
 pub mod terminal;
 
 use std::any::Any;

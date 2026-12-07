@@ -9,6 +9,10 @@ pub enum Pick {
     Action(Action),
     Paste(String),
     Project(PathBuf),
+    Wallpaper(String),
+    Theme(usize),
+    /// Фиксированная команда wpctl для громкости.
+    Volume(&'static str),
     /// Программа из стора или своя: имя и команда.
     Program(String, String),
 }
