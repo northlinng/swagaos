@@ -1,54 +1,94 @@
-# TuffOS
+<h1 align="center">TUFFOS</h1>
 
-Рабочий стол в терминале: окна, док, Spotlight и встроенные приложения. Версия 0.6.0, Linux.
+<p align="center"><b>YOUR SERVER HAS NO SCREEN. WE GAVE IT SWAGGER.</b></p>
 
-## Установка
+<p align="center">A whole desktop inside your terminal. Windows, dock, apps, mouse. Works over SSH.</p>
 
-Скрипт берёт бинарник из последнего релиза и сверяет SHA-256. Если релиза нет, собирает
-из исходников: тогда нужны Rust 1.88 или новее и компоновщик C.
+---
+
+You SSH into a box and get a blinking cursor. Cute. Very 1978.
+
+Now type `tuffos` and get **draggable windows**, a **dock**, **Spotlight**, **four workspaces**
+and traffic-light buttons. In a terminal. Yes, really.
+
+**3 MB binary. About 5 MB of RAM at rest. No Electron. No excuses.**
+
+## GET IT. NOW.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/northlinng/swagaos/main/install.sh | sh
 tuffos
 ```
 
-Из клонированного репозитория: `cargo run --release`.
+Still reading? Run it. The installer grabs the latest release binary and checks its SHA-256.
+No release yet? It builds from source (Rust 1.88+ and a C linker).
 
-## Приложения
+## PROOF, NOT PROMISES
 
-| Приложение | Что умеет |
+A real, unedited screen:
+
+```text
+ ◆ TuffOS   1   2   3   4                                         ⇅ eth0  CPU   2%  RAM   4%  11:43
+╭─●─●─●──────────────Терминал────────────────────╮╭─●─●─●────────────Git: project──────────────────╮
+│$ ls                                            ││ ⎇ main                                         │
+│main.rs                                         ││ [ ]  M main.rs                                 │
+│$                                               ││diff --git a/main.rs b/main.rs                  │
+│                                                ││@@ -1 +1 @@                                     │
+│                                                ││-fn main() {}                                   │
+│                                                ││+fn main() { println!("tuff"); }                │
+╰────────────────────────────────────────────────╯╰────────────────────────────────────────────────╯
+╭─●─●─●────────────────────────────────────Файлы: project──────────────────────────────────────────╮
+│ ← /tmp/play/project                                                                              │
+│   main.rs                                                                                   32 Б │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+       ╭────────────────────────────────────────────────────────────────────────────────────╮
+       │  >_ Терминал   ▸ Файлы   ⎇ Git   ⊕ Стор   ✎ Заметки   ▤ Монитор   ⚙ Настройки   ⊞  │
+       ╰────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+> **Heads up:** the interface currently speaks **Russian only**. English UI is not here yet.
+
+## THE ARSENAL
+
+| App | What it does |
 | --- | --- |
-| Терминал | Настоящая оболочка, вкладки, разделение пополам, прокрутка, мышь внутри htop, vim и подобных |
-| Файлы | Переход по папкам, создание, переименование, копирование, перемещение, удаление, поиск |
-| Git | Статус, индексация, diff, коммит, история, ветки, push и pull |
-| Заметки | Блокнот с автосохранением |
-| Монитор | CPU, память, порты TCP, процессы, завершение процесса |
-| Настройки | Обои, тема, акцент, редактор, часы, скрытые файлы, восстановление окон |
-| Стор | Установка, обновление, удаление и готовые наборы через apt, dnf, pacman, brew и npm |
+| **Terminal** | A real shell. Tabs, split view, scrollback, select-to-copy. htop and vim get your mouse |
+| **Files** | Our own file manager: copy, move, rename, delete, search |
+| **Git** | Stage, diff, commit, log, branches, push, pull. Stop memorizing flags |
+| **Store** | 50 tools and ready-made packs via apt, dnf, pacman, brew and npm |
+| **Monitor** | CPU, RAM, open TCP ports, processes. Kill what annoys you |
+| **Notes** | Autosaved. Your 3 a.m. ideas survive |
+| **Settings** | Themes, accents, wallpapers, editor |
 
-Настройки, заметки и сессия лежат в `~/.config/tuffos/`. Картинки PNG, JPEG и WebP из
-`~/.config/tuffos/wallpapers/` появляются в списке обоев. В Kitty, Ghostty и WezTerm они рисуются в полном разрешении,
-в остальных терминалах полублоками.
+Plus: session restore, clipboard history, project switcher, your own apps in the dock,
+and image wallpapers in true pixels on Kitty, Ghostty and WezTerm (half-blocks elsewhere).
 
-Выделенный мышью в терминале текст попадает в историю буфера и, если внешний терминал
-поддерживает OSC 52, в системный буфер обмена.
+## MUSCLE MEMORY
 
-## Управление
-
-| Клавиши | Действие |
+| Keys | Action |
 | --- | --- |
-| Alt+Space / F1 | Spotlight (поиск команд) |
-| Alt+T / F / I / N / M / , | Терминал / файлы / Git / заметки / монитор / настройки |
-| Alt+W / Alt+D / Alt+Z | Закрыть / свернуть / полный экран |
-| Alt+G, Alt+Left, Alt+Right | Плитка, прижать влево или вправо |
-| Alt+J | Следующее окно |
-| Alt+1..4 / Alt+Shift+1..4 | Рабочий стол / перенести окно |
-| Alt+Enter / Alt+\ / Alt+PageDown | В терминале: новая вкладка / разделить / следующая вкладка |
-| Alt+Q | Быстрые настройки (или клик по правому краю верхней панели) |
-| Alt+B | Обои |
-| Alt+S / Alt+P | Стор / все приложения (Tab закрепляет в доке) |
-| Alt+V / Alt+O | История буфера / переключение проекта |
-| Ctrl+Q | Выход |
+| `Alt+Space` / `F1` | Spotlight, the answer to everything |
+| `Alt+T` `F` `I` `S` `N` `M` `,` | Terminal, Files, Git, Store, Notes, Monitor, Settings |
+| `Alt+W` / `Alt+D` / `Alt+Z` | Close / minimize / fullscreen |
+| `Alt+G`, `Alt+Left`, `Alt+Right` | Tile all, snap left, snap right |
+| `Alt+J` | Next window |
+| `Alt+1..4` / `Alt+Shift+1..4` | Go to workspace / send window there |
+| `Alt+Enter` / `Alt+\` / `Alt+PageDown` | Terminal: new tab / split / next tab |
+| `Alt+P` / `Alt+V` / `Alt+O` | All apps (`Tab` pins) / clipboard / projects |
+| `Alt+Q` / `Alt+B` | Quick settings / next wallpaper |
+| `Ctrl+Q` | Quit (but why) |
 
-Мышь: окно перетаскивается за заголовок, размер меняется за правый нижний угол.
-Подсказки по клавишам приложения показаны в нижней строке его окна.
+Drag a window by its title. Resize from the bottom-right corner.
+
+## THE FINE PRINT
+
+- **Linux only.**
+- Young project, version 0.6. Expect rough edges, report them.
+- Settings, notes and session live in `~/.config/tuffos/`. Custom wallpapers go to
+  `~/.config/tuffos/wallpapers/` (PNG, JPEG, WebP).
+- `tuffos --fresh` starts with a clean desktop.
+- Hacking on it: `cargo run --release`.
+
+---
+
+<p align="center"><b>STAY TUFF.</b></p>
