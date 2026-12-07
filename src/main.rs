@@ -1,14 +1,21 @@
 mod app;
 mod apps;
+mod catalog;
+mod clipboard;
 mod config;
 mod fsops;
+mod picker;
+mod projects;
+mod session;
 mod sys;
 mod theme;
 mod ui;
+mod wallpaper;
 mod wm;
 
-use std::io::stdout;
+use std::io::{Write, stdout};
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Result;
 use ratatui::DefaultTerminal;
@@ -19,28 +26,55 @@ use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
 
 fn main() -> Result<()> {
-    if std::env::args().any(|a| a == "--version" || a == "-V") {
-        println!("SwagaOS {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+    let mut fresh = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "-V" | "--version" => {
+                println!("SwagaOS {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "-h" | "--help" => {
+                println!(
+                    "SwagaOS: рабочий стол в терминале\n\n  swagaos            запуск\n  swagaos --fresh    не восстанавливать окна\n  swagaos --version  версия"
+                );
+                return Ok(());
+            }
+            "--fresh" => fresh = true,
+            other => anyhow::bail!("неизвестный параметр: {other} (см. --help)"),
+        }
     }
     // ratatui::init сам восстанавливает терминал при панике.
     let mut terminal = ratatui::init();
     let result = execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)
         .map_err(Into::into)
-        .and_then(|_| run(&mut terminal));
+        .and_then(|_| run(&mut terminal, fresh));
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
 }
 
-fn run(terminal: &mut DefaultTerminal) -> Result<()> {
+fn run(terminal: &mut DefaultTerminal, fresh: bool) -> Result<()> {
     let size = terminal.size()?;
     let screen = Rect::new(0, 0, size.width, size.height);
     let mut app = app::App::new(screen, config::config_dir());
-    app.run(app::Action::Terminal);
+    app.refresh_wallpapers();
+    if fresh || !app.restore_session() {
+        app.run(app::Action::Terminal);
+    }
+    let mut paper = wallpaper::Wallpaper::default();
+    let mut saved = Instant::now();
     while !app.quit {
         app.tick();
-        terminal.draw(|f| ui::draw(f, &mut app))?;
+        terminal.draw(|f| ui::draw(f, &mut app, &mut paper))?;
+        if !app.outbox.is_empty() {
+            let mut out = stdout();
+            out.write_all(std::mem::take(&mut app.outbox).as_bytes())?;
+            out.flush()?;
+        }
+        if saved.elapsed() > Duration::from_secs(5) {
+            app.save_session();
+            saved = Instant::now();
+        }
         if event::poll(Duration::from_millis(30))? {
             loop {
                 let size = terminal.size()?;
@@ -52,5 +86,6 @@ fn run(terminal: &mut DefaultTerminal) -> Result<()> {
             }
         }
     }
+    app.save_session();
     Ok(())
 }

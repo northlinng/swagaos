@@ -5,6 +5,7 @@ pub mod git;
 pub mod monitor;
 pub mod notes;
 pub mod settings;
+pub mod store;
 pub mod terminal;
 
 use std::any::Any;
@@ -22,6 +23,8 @@ use crate::theme;
 
 /// Общие данные, доступные приложениям.
 pub struct Ctx<'a> {
+    /// Названия всех доступных обоев.
+    pub wallpapers: &'a [String],
     pub config: &'a mut Config,
     pub stats: &'a Stats,
 }
@@ -34,6 +37,12 @@ pub enum Request {
     Terminal(PathBuf),
     /// Открыть файл в редакторе.
     Edit(PathBuf),
+    /// Выполнить команду в окне терминала. Строка берётся только из каталога или настроек.
+    Run {
+        title: String,
+        script: String,
+        dir: Option<PathBuf>,
+    },
     /// Настройки изменены, их надо сохранить.
     SaveConfig,
     /// Показать сообщение в верхней панели.
@@ -53,6 +62,16 @@ pub trait Applet: Any {
     /// Любое событие мыши, пока курсор над содержимым. true, если приложение забрало его целиком.
     fn raw_mouse(&mut self, _event: MouseEvent, _at: Position) -> bool {
         false
+    }
+
+    /// Текст, выделенный мышью с прошлого вызова.
+    fn take_copied(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Вид и параметр окна для восстановления сессии.
+    fn session(&self) -> Option<(&'static str, String)> {
+        None
     }
 
     fn scroll(&mut self, _delta: isize) {}

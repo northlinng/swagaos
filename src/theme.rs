@@ -28,6 +28,48 @@ pub const WALLPAPERS: [(&str, Rgb, Rgb); 5] = [
     ("Лес", (8, 24, 16), (44, 104, 60)),
 ];
 
+/// Темы: фон окна, панели, текст, приглушённый текст.
+pub const THEMES: [(&str, [Color; 4]); 4] = [
+    ("Графит", [BG, PANEL, FG, DIM]),
+    (
+        "Nord",
+        [
+            Color::Rgb(46, 52, 64),
+            Color::Rgb(59, 66, 82),
+            Color::Rgb(236, 239, 244),
+            Color::Rgb(129, 140, 160),
+        ],
+    ),
+    (
+        "Dracula",
+        [
+            Color::Rgb(40, 42, 54),
+            Color::Rgb(68, 71, 90),
+            Color::Rgb(248, 248, 242),
+            Color::Rgb(139, 150, 190),
+        ],
+    ),
+    (
+        "Светлая",
+        [
+            Color::Rgb(250, 250, 252),
+            Color::Rgb(226, 226, 232),
+            Color::Rgb(28, 28, 32),
+            Color::Rgb(110, 110, 120),
+        ],
+    ),
+];
+
+/// Цвета интерфейса заданы палитрой «Графит»; для других тем переводим их.
+pub fn remap(color: Color, theme: usize) -> Color {
+    let target = THEMES[theme % THEMES.len()].1;
+    THEMES[0]
+        .1
+        .iter()
+        .position(|&c| c == color)
+        .map_or(color, |i| target[i])
+}
+
 pub fn selected(accent: Color) -> Style {
     Style::new().bg(accent).fg(Color::White)
 }

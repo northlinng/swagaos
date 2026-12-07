@@ -6,10 +6,10 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
 use super::{Applet, Ctx, Request, draw_list, step};
-use crate::config::Config;
-use crate::theme::{ACCENTS, WALLPAPERS};
+use crate::config::{Config, EDITORS};
+use crate::theme::{ACCENTS, THEMES};
 
-const ROWS: usize = 4;
+const ROWS: usize = 7;
 
 #[derive(Default)]
 pub struct Settings {
@@ -18,15 +18,26 @@ pub struct Settings {
 }
 
 fn rotate(value: usize, delta: isize, len: usize) -> usize {
-    (value as isize + delta).rem_euclid(len as isize) as usize
+    (value as isize + delta).rem_euclid(len.max(1) as isize) as usize
 }
 
-fn change(config: &mut Config, row: usize, delta: isize) {
+fn change(config: &mut Config, wallpapers: &[String], row: usize, delta: isize) {
     match row {
-        0 => config.wallpaper = rotate(config.wallpaper, delta, WALLPAPERS.len()),
-        1 => config.accent = rotate(config.accent, delta, ACCENTS.len()),
-        2 => config.clock_24h = !config.clock_24h,
-        _ => config.show_hidden = !config.show_hidden,
+        0 => {
+            let now = wallpapers
+                .iter()
+                .position(|w| *w == config.wallpaper)
+                .unwrap_or(0);
+            if let Some(next) = wallpapers.get(rotate(now, delta, wallpapers.len())) {
+                config.wallpaper.clone_from(next);
+            }
+        }
+        1 => config.theme = rotate(config.theme, delta, THEMES.len()),
+        2 => config.accent = rotate(config.accent, delta, ACCENTS.len()),
+        3 => config.editor = rotate(config.editor, delta, EDITORS.len()),
+        4 => config.clock_24h = !config.clock_24h,
+        5 => config.show_hidden = !config.show_hidden,
+        _ => config.restore = !config.restore,
     }
 }
 
@@ -35,18 +46,25 @@ impl Applet for Settings {
         "Настройки".into()
     }
 
+    fn session(&self) -> Option<(&'static str, String)> {
+        Some(("settings", String::new()))
+    }
+
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
         let c = &*ctx.config;
         let yes = |v: bool| if v { "да" } else { "нет" };
         let rows = [
-            ("Обои", WALLPAPERS[c.wallpaper % WALLPAPERS.len()].0),
+            ("Обои", c.wallpaper.as_str()),
+            ("Тема", THEMES[c.theme % THEMES.len()].0),
             ("Акцентный цвет", ACCENTS[c.accent % ACCENTS.len()].0),
+            ("Редактор", EDITORS[c.editor % EDITORS.len()]),
             ("Часы 24 часа", yes(c.clock_24h)),
             ("Скрытые файлы", yes(c.show_hidden)),
+            ("Восстанавливать окна", yes(c.restore)),
         ];
         let lines = rows
             .iter()
-            .map(|(name, value)| Line::from(format!(" {name:<18} ‹ {value} ›")))
+            .map(|(name, value)| Line::from(format!(" {name:<22} ‹ {value} ›")))
             .collect();
         let accent = c.accent_color();
         self.offset = draw_list(f, area, lines, self.selected, self.offset, accent);
@@ -66,7 +84,7 @@ impl Applet for Settings {
             KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => 1,
             _ => return Request::None,
         };
-        change(ctx.config, self.selected, delta);
+        change(ctx.config, ctx.wallpapers, self.selected, delta);
         Request::SaveConfig
     }
 
@@ -76,7 +94,7 @@ impl Applet for Settings {
             return Request::None;
         }
         self.selected = row;
-        change(ctx.config, row, 1);
+        change(ctx.config, ctx.wallpapers, row, 1);
         Request::SaveConfig
     }
 }

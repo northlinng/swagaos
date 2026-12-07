@@ -80,6 +80,10 @@ impl Applet for Monitor {
             .unwrap_or_else(|| step(self.selected, 0, self.processes.len()));
     }
 
+    fn session(&self) -> Option<(&'static str, String)> {
+        Some(("monitor", String::new()))
+    }
+
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
         let [cpu, mem, info, head, list] = Layout::vertical([
             Constraint::Length(1),

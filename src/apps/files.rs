@@ -299,6 +299,10 @@ impl Applet for Files {
         format!("Файлы: {name}")
     }
 
+    fn session(&self) -> Option<(&'static str, String)> {
+        Some(("files", self.dir.to_string_lossy().into_owned()))
+    }
+
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
         let [path, list, status] = Layout::vertical([
             Constraint::Length(1),

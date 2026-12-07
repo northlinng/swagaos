@@ -178,6 +178,10 @@ impl Applet for Notes {
         "Заметки".into()
     }
 
+    fn session(&self) -> Option<(&'static str, String)> {
+        Some(("notes", String::new()))
+    }
+
     fn draw(&mut self, f: &mut Frame, area: Rect, active: bool, _ctx: &mut Ctx) {
         let [text, status] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);

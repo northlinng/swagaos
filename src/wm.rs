@@ -70,6 +70,23 @@ impl<T> Wm<T> {
         self.next_id += 1;
     }
 
+    /// Задаёт верхнему окну сохранённое положение.
+    pub fn place(
+        &mut self,
+        workspace: usize,
+        rect: Rect,
+        minimized: bool,
+        fullscreen: bool,
+        area: Rect,
+    ) {
+        if let Some(w) = self.windows.last_mut() {
+            w.workspace = workspace.min(WORKSPACES - 1);
+            w.rect = clamp(rect, area);
+            w.minimized = minimized;
+            w.fullscreen = fullscreen;
+        }
+    }
+
     pub fn visible(&self, w: &Window<T>) -> bool {
         w.workspace == self.workspace && !w.minimized
     }

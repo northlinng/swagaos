@@ -184,6 +184,10 @@ impl Applet for Git {
         )
     }
 
+    fn session(&self) -> Option<(&'static str, String)> {
+        Some(("git", self.root.to_string_lossy().into_owned()))
+    }
+
     fn draw(&mut self, f: &mut Frame, area: Rect, _active: bool, ctx: &mut Ctx) {
         let list_height = (self.changes.len() as u16).clamp(1, (area.height / 3).max(1));
         let [head, list, diff, status] = Layout::vertical([

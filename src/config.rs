@@ -6,23 +6,39 @@ use std::path::{Path, PathBuf};
 
 use ratatui::style::Color;
 
-use crate::theme::{ACCENTS, WALLPAPERS};
+use crate::theme::{ACCENTS, THEMES, WALLPAPERS};
+
+pub const EDITORS: [&str; 6] = ["авто", "micro", "nano", "vim", "nvim", "hx"];
+pub const DEFAULT_DOCK: &str = "terminal,files,git,store,notes,monitor,settings";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub wallpaper: usize,
+    /// Название градиента или имя файла картинки.
+    pub wallpaper: String,
+    pub theme: usize,
     pub accent: usize,
     pub clock_24h: bool,
     pub show_hidden: bool,
+    pub editor: usize,
+    pub restore: bool,
+    /// Что закреплено в доке: ключи приложений или имена своих программ.
+    pub dock: Vec<String>,
+    /// Свои программы: имя и команда.
+    pub custom: Vec<(String, String)>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            wallpaper: 0,
+            wallpaper: WALLPAPERS[0].0.to_string(),
+            theme: 0,
             accent: 0,
             clock_24h: true,
             show_hidden: false,
+            editor: 0,
+            restore: true,
+            dock: DEFAULT_DOCK.split(',').map(str::to_string).collect(),
+            custom: Vec::new(),
         }
     }
 }
@@ -36,11 +52,33 @@ impl Config {
         let mut c = Self::default();
         for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
             let (key, value) = (key.trim(), value.trim());
+            let number = |len: usize| value.parse::<usize>().unwrap_or(0) % len;
             match key {
-                "wallpaper" => c.wallpaper = value.parse().unwrap_or(0) % WALLPAPERS.len(),
-                "accent" => c.accent = value.parse().unwrap_or(0) % ACCENTS.len(),
+                // В 0.2 обои хранились номером.
+                "wallpaper" => {
+                    c.wallpaper = match value.parse::<usize>() {
+                        Ok(n) => WALLPAPERS[n % WALLPAPERS.len()].0.to_string(),
+                        Err(_) => value.to_string(),
+                    }
+                }
+                "theme" => c.theme = number(THEMES.len()),
+                "accent" => c.accent = number(ACCENTS.len()),
+                "editor" => c.editor = number(EDITORS.len()),
                 "clock_24h" => c.clock_24h = value != "false",
                 "show_hidden" => c.show_hidden = value == "true",
+                "restore" => c.restore = value != "false",
+                "dock" => {
+                    c.dock = value
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                }
+                "custom" => {
+                    if let Some((name, cmd)) = value.split_once('|') {
+                        c.custom.push((name.to_string(), cmd.to_string()));
+                    }
+                }
                 _ => {}
             }
         }
@@ -48,10 +86,21 @@ impl Config {
     }
 
     pub fn serialize(&self) -> String {
-        format!(
-            "wallpaper={}\naccent={}\nclock_24h={}\nshow_hidden={}\n",
-            self.wallpaper, self.accent, self.clock_24h, self.show_hidden
-        )
+        let mut s = format!(
+            "wallpaper={}\ntheme={}\naccent={}\nclock_24h={}\nshow_hidden={}\neditor={}\nrestore={}\ndock={}\n",
+            self.wallpaper,
+            self.theme,
+            self.accent,
+            self.clock_24h,
+            self.show_hidden,
+            self.editor,
+            self.restore,
+            self.dock.join(",")
+        );
+        for (name, cmd) in &self.custom {
+            s.push_str(&format!("custom={name}|{cmd}\n"));
+        }
+        s
     }
 
     pub fn load(dir: &Path) -> Self {
@@ -83,16 +132,23 @@ mod tests {
     #[test]
     fn roundtrip() {
         let c = Config {
-            wallpaper: 2,
-            accent: 3,
+            wallpaper: "фото.png".into(),
+            theme: 2,
             clock_24h: false,
-            show_hidden: true,
+            restore: false,
+            custom: vec![("логи".into(), "tail -f /var/log/syslog | grep x".into())],
+            ..Config::default()
         };
         assert_eq!(Config::parse(&c.serialize()), c);
     }
 
     #[test]
+    fn old_wallpaper_number_is_migrated() {
+        assert_eq!(Config::parse("wallpaper=1").wallpaper, WALLPAPERS[1].0);
+    }
+
+    #[test]
     fn garbage_falls_back_to_defaults() {
-        assert_eq!(Config::parse("wallpaper=abc\nчто-то"), Config::default());
+        assert_eq!(Config::parse("theme=abc\nчто-то"), Config::default());
     }
 }

@@ -14,12 +14,16 @@ use crate::apps::git::Git;
 use crate::apps::monitor::Monitor;
 use crate::apps::notes::Notes;
 use crate::apps::settings::Settings;
-use crate::apps::terminal::Term;
+use crate::apps::store::Store;
+use crate::apps::terminal::{Program, Term};
 use crate::apps::{Applet, Ctx, Request};
-use crate::config::{self, Config};
+use crate::catalog;
+use crate::clipboard::{self, History};
+use crate::config::{self, Config, EDITORS};
+use crate::picker::{Item, Pick, Picker};
 use crate::sys::Stats;
-use crate::theme::WALLPAPERS;
 use crate::wm::{self, Snap, WORKSPACES, Wm};
+use crate::{projects, session, wallpaper};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -29,6 +33,10 @@ pub enum Action {
     Notes,
     Monitor,
     Settings,
+    Store,
+    Apps,
+    Clipboard,
+    Projects,
     Close,
     Minimize,
     Fullscreen,
@@ -48,6 +56,10 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Notes, "Заметки", "Alt+N"),
     (Action::Monitor, "Монитор системы", "Alt+M"),
     (Action::Settings, "Настройки", "Alt+,"),
+    (Action::Store, "Стор", "Alt+S"),
+    (Action::Apps, "Все приложения", "Alt+P"),
+    (Action::Clipboard, "История буфера", "Alt+V"),
+    (Action::Projects, "Переключить проект", "Alt+O"),
     (Action::Close, "Закрыть окно", "Alt+W"),
     (Action::Minimize, "Свернуть окно", "Alt+D"),
     (Action::Fullscreen, "Полный экран", "Alt+Z"),
@@ -59,12 +71,25 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Quit, "Выйти из SwagaOS", "Ctrl+Q"),
 ];
 
+/// Встроенные приложения: ключ для дока, подпись и действие.
+pub const BUILTIN: [(&str, &str, Action); 7] = [
+    ("terminal", ">_ Терминал", Action::Terminal),
+    ("files", "▸ Файлы", Action::Files),
+    ("git", "⎇ Git", Action::Git),
+    ("store", "⊕ Стор", Action::Store),
+    ("notes", "✎ Заметки", Action::Notes),
+    ("monitor", "▤ Монитор", Action::Monitor),
+    ("settings", "⚙ Настройки", Action::Settings),
+];
+
 /// Кликабельная область панели или дока.
 #[derive(Debug, Clone, Copy)]
 pub enum Hit {
     Run(Action),
     Workspace(usize),
     Window(u64),
+    /// Номер своей программы из настроек.
+    Custom(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -82,22 +107,6 @@ enum Drag {
     },
 }
 
-#[derive(Default)]
-pub struct Spotlight {
-    pub query: String,
-    pub selected: usize,
-}
-
-impl Spotlight {
-    pub fn matches(&self) -> Vec<&'static (Action, &'static str, &'static str)> {
-        let q = self.query.to_lowercase();
-        COMMANDS
-            .iter()
-            .filter(|c| c.1.to_lowercase().contains(&q))
-            .collect()
-    }
-}
-
 pub struct App {
     pub wm: Wm<Box<dyn Applet>>,
     pub stats: Stats,
@@ -105,11 +114,16 @@ pub struct App {
     pub config_dir: PathBuf,
     pub area: Rect,
     pub hits: Vec<(Rect, Hit)>,
-    pub spotlight: Option<Spotlight>,
+    pub picker: Option<Picker>,
+    pub history: History,
+    pub wallpapers: Vec<String>,
+    /// Байты, которые надо отдать внешнему терминалу (буфер обмена).
+    pub outbox: String,
     pub notice: Option<(String, Instant)>,
     pub quit: bool,
     cwd: PathBuf,
     drag: Option<Drag>,
+    saved_session: String,
 }
 
 /// Содержимое окна без рамки; в полном экране это весь экран.
@@ -135,12 +149,90 @@ impl App {
             config_dir,
             area: desktop_area(screen),
             hits: Vec::new(),
-            spotlight: None,
+            picker: None,
+            history: History::default(),
+            wallpapers: Vec::new(),
+            outbox: String::new(),
+            saved_session: String::new(),
             notice: None,
             quit: false,
             cwd: std::env::current_dir().unwrap_or_else(|_| config::home_dir()),
             drag: None,
         }
+    }
+
+    pub fn wallpaper_dir(&self) -> PathBuf {
+        self.config_dir.join("wallpapers")
+    }
+
+    pub fn refresh_wallpapers(&mut self) {
+        self.wallpapers = wallpaper::all(&self.wallpaper_dir());
+    }
+
+    fn session_text(&self) -> String {
+        let entries: Vec<session::Entry> = self
+            .wm
+            .windows
+            .iter()
+            .filter_map(|w| {
+                let (kind, arg) = w.content.session()?;
+                Some(session::Entry {
+                    kind: kind.to_string(),
+                    workspace: w.workspace,
+                    rect: w.rect,
+                    minimized: w.minimized,
+                    fullscreen: w.fullscreen,
+                    arg,
+                })
+            })
+            .collect();
+        session::serialize(&entries)
+    }
+
+    pub fn save_session(&mut self) {
+        if !self.config.restore {
+            return;
+        }
+        let text = self.session_text();
+        if text == self.saved_session {
+            return;
+        }
+        let result = std::fs::create_dir_all(&self.config_dir)
+            .and_then(|_| std::fs::write(self.config_dir.join("session"), &text));
+        match result {
+            Ok(()) => self.saved_session = text,
+            Err(e) => self.notify(format!("Сессия не сохранена: {e}")),
+        }
+    }
+
+    /// Открывает окна из прошлого запуска. false, если восстанавливать нечего.
+    pub fn restore_session(&mut self) -> bool {
+        if !self.config.restore {
+            return false;
+        }
+        let Ok(text) = std::fs::read_to_string(self.config_dir.join("session")) else {
+            return false;
+        };
+        for e in session::parse(&text) {
+            let dir = Some(PathBuf::from(&e.arg)).filter(|d| d.is_dir());
+            let dir = dir.unwrap_or_else(|| self.cwd.clone());
+            let before = self.wm.windows.len();
+            match e.kind.as_str() {
+                "terminal" => self.terminal(&dir, Program::Shell),
+                "files" => self.open(Box::new(Files::new(dir, self.config.show_hidden))),
+                "git" => self.open(Box::new(Git::open(&dir))),
+                "notes" => self.run(Action::Notes),
+                "monitor" => self.run(Action::Monitor),
+                "settings" => self.run(Action::Settings),
+                "store" => self.run(Action::Store),
+                _ => {}
+            }
+            if self.wm.windows.len() > before {
+                self.wm
+                    .place(e.workspace, e.rect, e.minimized, e.fullscreen, self.area);
+            }
+        }
+        !self.wm.windows.is_empty()
     }
 
     pub fn tick(&mut self) {
@@ -179,7 +271,7 @@ impl App {
         }
     }
 
-    fn terminal(&mut self, dir: &Path, program: Option<(&str, &Path)>) {
+    fn terminal(&mut self, dir: &Path, program: Program) {
         match Term::spawn(dir, program) {
             Ok(t) => self.open(Box::new(t)),
             Err(e) => self.notify(format!("Не удалось запустить: {e}")),
@@ -189,11 +281,15 @@ impl App {
     fn handle_request(&mut self, request: Request) {
         match request {
             Request::None => {}
-            Request::Terminal(dir) => self.terminal(&dir, None),
+            Request::Terminal(dir) => self.terminal(&dir, Program::Shell),
+            Request::Run { title, script, dir } => {
+                let dir = dir.unwrap_or_else(|| self.cwd.clone());
+                self.terminal(&dir, Program::Script(&title, &script));
+            }
             Request::Edit(file) => {
-                let editor = editor();
+                let editor = editor(self.config.editor);
                 let dir = file.parent().unwrap_or(&self.cwd).to_path_buf();
-                self.terminal(&dir, Some((&editor, &file)));
+                self.terminal(&dir, Program::Edit(&editor, &file));
             }
             Request::SaveConfig => {
                 if let Err(e) = self.config.save(&self.config_dir) {
@@ -209,7 +305,41 @@ impl App {
         match action {
             Action::Terminal => {
                 let dir = self.cwd.clone();
-                self.terminal(&dir, None);
+                self.terminal(&dir, Program::Shell);
+            }
+            Action::Store => self.open_single(|_| Store::default()),
+            Action::Apps => self.picker = Some(Picker::new("Приложения", self.app_items())),
+            Action::Clipboard => {
+                if self.history.0.is_empty() {
+                    self.notify("Буфер пуст: выделите текст в терминале мышью");
+                } else {
+                    let items = self
+                        .history
+                        .0
+                        .iter()
+                        .map(|t| Item {
+                            label: t.split_whitespace().collect::<Vec<_>>().join(" "),
+                            hint: String::new(),
+                            pick: Pick::Paste(t.clone()),
+                        })
+                        .collect();
+                    self.picker = Some(Picker::new("Буфер", items));
+                }
+            }
+            Action::Projects => {
+                let items = projects::find(&config::home_dir())
+                    .into_iter()
+                    .map(|p| Item {
+                        label: p.to_string_lossy().into_owned(),
+                        hint: String::new(),
+                        pick: Pick::Project(p),
+                    })
+                    .collect::<Vec<_>>();
+                if items.is_empty() {
+                    self.notify("В домашней папке нет git-проектов");
+                } else {
+                    self.picker = Some(Picker::new("Проекты", items));
+                }
             }
             Action::Files => {
                 let files = Files::new(self.cwd.clone(), self.config.show_hidden);
@@ -241,10 +371,28 @@ impl App {
             Action::SnapRight => self.wm.snap(Snap::Right, area),
             Action::NextWindow => self.wm.cycle(),
             Action::NextWallpaper => {
-                self.config.wallpaper = (self.config.wallpaper + 1) % WALLPAPERS.len();
-                self.handle_request(Request::SaveConfig);
+                self.refresh_wallpapers();
+                let now = self
+                    .wallpapers
+                    .iter()
+                    .position(|w| *w == self.config.wallpaper);
+                let next = now.map_or(0, |i| (i + 1) % self.wallpapers.len().max(1));
+                if let Some(name) = self.wallpapers.get(next) {
+                    self.config.wallpaper.clone_from(name);
+                    self.handle_request(Request::SaveConfig);
+                }
             }
-            Action::Spotlight => self.spotlight = Some(Spotlight::default()),
+            Action::Spotlight => {
+                let items = COMMANDS
+                    .iter()
+                    .map(|&(a, label, keys)| Item {
+                        label: label.into(),
+                        hint: keys.into(),
+                        pick: Pick::Action(a),
+                    })
+                    .collect();
+                self.picker = Some(Picker::new("Spotlight", items));
+            }
             Action::Quit => self.quit = true,
         }
     }
@@ -254,6 +402,7 @@ impl App {
             Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
             Event::Mouse(m) => self.mouse(m, screen),
             Event::Paste(text) => {
+                self.history.push(text.clone());
                 if let Some(w) = self.wm.focused_mut() {
                     w.content.paste(&text);
                 }
@@ -270,8 +419,8 @@ impl App {
 
     fn key(&mut self, k: KeyEvent) {
         self.notice = None;
-        if self.spotlight.is_some() {
-            return self.spotlight_key(k);
+        if self.picker.is_some() {
+            return self.picker_key(k);
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('q') {
             return self.run(Action::Quit);
@@ -286,6 +435,7 @@ impl App {
             return;
         };
         let mut ctx = Ctx {
+            wallpapers: &self.wallpapers,
             config: &mut self.config,
             stats: &self.stats,
         };
@@ -305,6 +455,11 @@ impl App {
             KeyCode::Char('n') => Action::Notes,
             KeyCode::Char('m') => Action::Monitor,
             KeyCode::Char(',') => Action::Settings,
+            KeyCode::Char('s') => Action::Store,
+            KeyCode::Char('p') => Action::Apps,
+            KeyCode::Char('v') => Action::Clipboard,
+            KeyCode::Char('o') => Action::Projects,
+            KeyCode::Char('h') => Action::Spotlight,
             KeyCode::Char('w') => Action::Close,
             KeyCode::Char('d') => Action::Minimize,
             KeyCode::Char('z') => Action::Fullscreen,
@@ -333,11 +488,84 @@ impl App {
         true
     }
 
-    fn spotlight_key(&mut self, k: KeyEvent) {
-        let Some(s) = &mut self.spotlight else { return };
+    /// Встроенные приложения, свои программы и установленные программы из стора.
+    fn app_items(&self) -> Vec<Item> {
+        let pinned = |key: &str| {
+            if self.config.dock.iter().any(|d| d == key) {
+                "★"
+            } else {
+                ""
+            }
+            .to_string()
+        };
+        let builtin = BUILTIN.iter().map(|&(key, label, action)| Item {
+            label: label.into(),
+            hint: pinned(key),
+            pick: Pick::Action(action),
+        });
+        let custom = self.config.custom.iter().map(|(name, cmd)| Item {
+            label: name.clone(),
+            hint: pinned(name),
+            pick: Pick::Program(name.clone(), cmd.clone()),
+        });
+        let store = catalog::PACKAGES
+            .iter()
+            .filter(|p| p.tui && catalog::installed(p))
+            .filter(|p| !self.config.custom.iter().any(|c| c.0 == p.name))
+            .map(|p| Item {
+                label: p.name.into(),
+                hint: String::new(),
+                pick: Pick::Program(p.name.into(), p.bin.into()),
+            });
+        builtin.chain(custom).chain(store).collect()
+    }
+
+    /// Закрепляет выбранное приложение в доке или открепляет его.
+    fn toggle_pin(&mut self, pick: &Pick) {
+        let key = match pick {
+            Pick::Action(a) => BUILTIN.iter().find(|b| b.2 == *a).map(|b| b.0.to_string()),
+            Pick::Program(name, cmd) => {
+                if !self.config.custom.iter().any(|c| c.0 == *name) {
+                    self.config.custom.push((name.clone(), cmd.clone()));
+                }
+                Some(name.clone())
+            }
+            _ => None,
+        };
+        let Some(key) = key else { return };
+        match self.config.dock.iter().position(|d| *d == key) {
+            Some(i) => drop(self.config.dock.remove(i)),
+            None => self.config.dock.push(key),
+        }
+        self.handle_request(Request::SaveConfig);
+    }
+
+    pub fn start_program(&mut self, name: &str, command: &str) {
+        let dir = self.cwd.clone();
+        self.terminal(&dir, Program::Script(name, command));
+    }
+
+    fn choose(&mut self, pick: Pick) {
+        match pick {
+            Pick::Action(a) => self.run(a),
+            Pick::Paste(text) => {
+                if let Some(w) = self.wm.focused_mut() {
+                    w.content.paste(&text);
+                }
+            }
+            Pick::Project(dir) => {
+                self.notify(format!("Проект: {}", dir.display()));
+                self.cwd = dir;
+            }
+            Pick::Program(name, command) => self.start_program(&name, &command),
+        }
+    }
+
+    fn picker_key(&mut self, k: KeyEvent) {
+        let Some(s) = &mut self.picker else { return };
         let count = s.matches().len();
         match k.code {
-            KeyCode::Esc => self.spotlight = None,
+            KeyCode::Esc => self.picker = None,
             KeyCode::Up => s.selected = s.selected.saturating_sub(1),
             KeyCode::Down => s.selected = (s.selected + 1).min(count.saturating_sub(1)),
             KeyCode::Backspace => {
@@ -348,11 +576,32 @@ impl App {
                 s.query.push(c);
                 s.selected = 0;
             }
+            KeyCode::Tab if s.title == "Приложения" => {
+                let (selected, query) = (s.selected, s.query.clone());
+                if let Some(pick) = s.matches().get(selected).map(|i| i.pick.clone()) {
+                    self.toggle_pin(&pick);
+                    let mut fresh = Picker::new("Приложения", self.app_items());
+                    fresh.selected = selected;
+                    fresh.query = query;
+                    self.picker = Some(fresh);
+                }
+            }
             KeyCode::Enter => {
-                let action = s.matches().get(s.selected).map(|c| c.0);
-                self.spotlight = None;
-                if let Some(a) = action {
-                    self.run(a);
+                let pick = s.matches().get(s.selected).map(|i| i.pick.clone());
+                // Ничего не нашлось в приложениях: добавляем запрос как свою программу.
+                let add = (pick.is_none() && s.title == "Приложения" && !s.query.trim().is_empty())
+                    .then(|| s.query.trim().to_string());
+                self.picker = None;
+                if let Some(p) = pick {
+                    self.choose(p);
+                } else if let Some(command) = add {
+                    let name = command
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("app")
+                        .replace([',', '|', '='], "");
+                    self.toggle_pin(&Pick::Program(name.clone(), command));
+                    self.notify(format!("Добавлено в док: {name}"));
                 }
             }
             _ => {}
@@ -370,8 +619,15 @@ impl App {
         }
         let x = event.column.clamp(area.x, area.right() - 1);
         let y = event.row.clamp(area.y, area.bottom() - 1);
-        w.content
-            .raw_mouse(event, relative(Position::new(x, y), area))
+        let taken = w
+            .content
+            .raw_mouse(event, relative(Position::new(x, y), area));
+        if let Some(text) = w.content.take_copied() {
+            self.outbox.push_str(&clipboard::osc52(&text));
+            self.history.push(text);
+            self.notify("Скопировано");
+        }
+        taken
     }
 
     /// Окно под курсором (в полном экране всегда активное).
@@ -432,7 +688,7 @@ impl App {
     fn click(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
         self.notice = None;
-        if self.spotlight.take().is_some() {
+        if self.picker.take().is_some() {
             return;
         }
         let full = self.wm.focused_mut().is_some_and(|w| w.fullscreen);
@@ -441,6 +697,11 @@ impl App {
                 Hit::Run(a) => self.run(a),
                 Hit::Workspace(ws) => self.wm.workspace = ws,
                 Hit::Window(id) => self.wm.raise(id),
+                Hit::Custom(i) => {
+                    if let Some((name, cmd)) = self.config.custom.get(i).cloned() {
+                        self.start_program(&name, &cmd);
+                    }
+                }
             }
             return;
         }
@@ -468,6 +729,7 @@ impl App {
                 return;
             }
             let mut ctx = Ctx {
+                wallpapers: &self.wallpapers,
                 config: &mut self.config,
                 stats: &self.stats,
             };
@@ -514,19 +776,22 @@ impl App {
     }
 }
 
-/// $VISUAL, затем $EDITOR, затем то, что есть в системе.
-fn editor() -> String {
-    ["VISUAL", "EDITOR"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+/// Выбранный в настройках, затем $VISUAL, $EDITOR и то, что есть в системе.
+fn editor(choice: usize) -> String {
+    let chosen = EDITORS
+        .get(choice)
+        .filter(|name| choice > 0 && catalog::in_path(name));
+    chosen
+        .map(|s| s.to_string())
+        .or_else(|| {
+            ["VISUAL", "EDITOR"]
+                .iter()
+                .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+        })
         .unwrap_or_else(|| {
-            let found = |name: &str| {
-                std::env::var_os("PATH")
-                    .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
-            };
             ["micro", "nano", "vim"]
                 .into_iter()
-                .find(|n| found(n))
+                .find(|n| catalog::in_path(n))
                 .unwrap_or("vi")
                 .to_string()
         })
@@ -552,13 +817,15 @@ mod tests {
             let screen = Rect::new(0, 0, w, h);
             let mut app = App::new(screen, dir.clone());
             let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            let mut paper = crate::wallpaper::Wallpaper::default();
+            app.refresh_wallpapers();
             for &(action, _, _) in COMMANDS {
-                if matches!(action, Action::Quit | Action::Terminal) {
+                if matches!(action, Action::Quit | Action::Terminal | Action::Projects) {
                     continue;
                 }
                 app.run(action);
                 app.tick();
-                term.draw(|f| ui::draw(f, &mut app)).unwrap();
+                term.draw(|f| ui::draw(f, &mut app, &mut paper)).unwrap();
             }
         }
         let _ = std::fs::remove_dir_all(dir);

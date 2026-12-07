@@ -20,6 +20,11 @@ use super::{Applet, Ctx, Request};
 use crate::theme::{BG, FG};
 
 pub struct Term {
+    /// Начало и конец выделения (строка, колонка).
+    selection: Option<((u16, u16), (u16, u16))>,
+    copied: Option<String>,
+    dir: std::path::PathBuf,
+    shell: bool,
     title: String,
     parser: Arc<Mutex<vt100::Parser>>,
     exited: Arc<AtomicBool>,
@@ -27,6 +32,12 @@ pub struct Term {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     size: (u16, u16),
+}
+
+pub enum Program<'a> {
+    Shell,
+    Edit(&'a str, &'a Path),
+    Script(&'a str, &'a str),
 }
 
 fn nz(v: u16) -> NonZeroU16 {
@@ -43,19 +54,29 @@ fn pty_size(rows: u16, cols: u16) -> PtySize {
 }
 
 impl Term {
-    /// Запускает оболочку или указанную программу в каталоге `dir`.
-    pub fn spawn(dir: &Path, program: Option<(&str, &Path)>) -> Result<Self> {
+    /// Запускает в каталоге `dir` оболочку, редактор или команду.
+    pub fn spawn(dir: &Path, program: Program) -> Result<Self> {
         let (rows, cols) = (24, 80);
         let pair = native_pty_system().openpty(pty_size(rows, cols))?;
+        let shell = matches!(program, Program::Shell);
         let (mut cmd, title) = match program {
             // Путь передаётся отдельным аргументом, оболочка его не разбирает.
-            Some((name, file)) => {
-                let mut cmd = CommandBuilder::new(name);
+            Program::Edit(editor, file) => {
+                let mut cmd = CommandBuilder::new(editor);
                 cmd.arg(file);
                 let shown = file.file_name().unwrap_or_default().to_string_lossy();
-                (cmd, format!("{name}: {shown}"))
+                (cmd, format!("{editor}: {shown}"))
             }
-            None => {
+            Program::Script(title, script) => {
+                let mut cmd = CommandBuilder::new("/bin/sh");
+                // Окно остаётся открытым, чтобы был виден результат.
+                cmd.arg("-c");
+                cmd.arg(format!(
+                    "{script}\nprintf '\\n[Код выхода %s. Enter закроет окно]' $?; read _"
+                ));
+                (cmd, title.to_string())
+            }
+            Program::Shell => {
                 let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
                 (CommandBuilder::new(shell), "Терминал".to_string())
             }
@@ -83,6 +104,10 @@ impl Term {
         });
 
         Ok(Self {
+            selection: None,
+            copied: None,
+            dir: dir.to_path_buf(),
+            shell,
             title,
             parser,
             exited,
@@ -122,6 +147,20 @@ impl Term {
             let now = p.screen().scrollback();
             p.screen_mut()
                 .set_scrollback(now.saturating_add_signed(delta));
+        }
+    }
+
+    fn finish_selection(&mut self) {
+        let Some((from, to)) = self.selection.map(ordered) else {
+            return;
+        };
+        if from == to {
+            self.selection = None;
+            return;
+        }
+        if let Ok(p) = self.parser.lock() {
+            let text = p.screen().contents_between(from.0, from.1, to.0, to.1 + 1);
+            self.copied = Some(text);
         }
     }
 
@@ -177,6 +216,17 @@ impl Applet for Term {
                 dst.modifier = m;
             }
         }
+        if let Some((from, to)) = self.selection.map(ordered) {
+            for row in from.0..=to.0.min(area.height.saturating_sub(1)) {
+                let start = if row == from.0 { from.1 } else { 0 };
+                let end = if row == to.0 { to.1 + 1 } else { area.width };
+                for col in start..end.min(area.width) {
+                    if let Some(cell) = f.buffer_mut().cell_mut((area.x + col, area.y + row)) {
+                        cell.modifier.toggle(Modifier::REVERSED);
+                    }
+                }
+            }
+        }
         if active && !screen.hide_cursor() && screen.scrollback() == 0 {
             let (row, col) = screen.cursor_position();
             if row < area.height && col < area.width {
@@ -186,6 +236,7 @@ impl Applet for Term {
     }
 
     fn key(&mut self, key: KeyEvent, _ctx: &mut Ctx) -> Request {
+        self.selection = None;
         let app_cursor = self
             .parser
             .lock()
@@ -204,8 +255,20 @@ impl Applet for Term {
         }) else {
             return false;
         };
+        // Программа мышь не просила: левой кнопкой выделяем текст сами.
         if mode == vt100::MouseProtocolMode::None {
-            return false;
+            let here = (at.y, at.x);
+            match event.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.selection = Some((here, here)),
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    if let Some(s) = &mut self.selection {
+                        s.1 = here;
+                    }
+                }
+                MouseEventKind::Up(MouseButton::Left) => self.finish_selection(),
+                _ => return false,
+            }
+            return true;
         }
         let drag_wanted = matches!(
             mode,
@@ -220,7 +283,20 @@ impl Applet for Term {
         true
     }
 
+    fn take_copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
+    fn session(&self) -> Option<(&'static str, String)> {
+        // Редакторы и установщики не перезапускаем.
+        let dir = std::fs::read_link(format!("/proc/{}/cwd", self.child.process_id()?))
+            .unwrap_or_else(|_| self.dir.clone());
+        self.shell
+            .then(|| ("terminal", dir.to_string_lossy().into_owned()))
+    }
+
     fn scroll(&mut self, delta: isize) {
+        self.selection = None;
         self.scroll_back(delta);
     }
 
@@ -239,6 +315,12 @@ impl Applet for Term {
     fn finished(&self) -> bool {
         self.exited()
     }
+}
+
+type Point = (u16, u16);
+
+fn ordered((a, b): (Point, Point)) -> (Point, Point) {
+    if a <= b { (a, b) } else { (b, a) }
 }
 
 fn color(c: vt100::Color, default: Color) -> Color {

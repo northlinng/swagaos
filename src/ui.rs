@@ -1,23 +1,25 @@
 //! Отрисовка рабочего стола: обои, окна, верхняя панель, док, Spotlight.
 
 use ratatui::Frame;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
-use crate::app::{Action, App, Hit};
+use crate::app::{Action, App, BUILTIN, Hit};
 use crate::apps::{Ctx, scroll_offset};
-use crate::theme::{self, BG, DIM, FG, GREEN, PANEL, RED, WALLPAPERS, YELLOW};
+use crate::theme::{self, BG, DIM, FG, GREEN, PANEL, RED, YELLOW};
+use crate::wallpaper::Wallpaper;
 use crate::wm::WORKSPACES;
 
-pub fn draw(f: &mut Frame, app: &mut App) {
+pub fn draw(f: &mut Frame, app: &mut App, paper: &mut Wallpaper) {
     let screen = f.area();
     app.hits.clear();
     let focused = app.wm.focused_id();
     let accent = app.config.accent_color();
+    let paper_dir = app.wallpaper_dir();
     let mut ctx = Ctx {
+        wallpapers: &app.wallpapers,
         config: &mut app.config,
         stats: &app.stats,
     };
@@ -33,7 +35,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), screen);
         w.content.draw(f, screen, true, &mut ctx);
     } else {
-        wallpaper(f.buffer_mut(), screen, ctx.config.wallpaper);
+        paper.paint(f.buffer_mut(), screen, &ctx.config.wallpaper, &paper_dir);
         let ws = app.wm.workspace;
         for w in &mut app.wm.windows {
             if w.workspace != ws || w.minimized {
@@ -65,24 +67,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         dock(f, screen, app);
     }
 
-    if app.spotlight.is_some() {
-        spotlight(f, screen, app);
+    if app.picker.is_some() {
+        picker(f, screen, app);
     }
-}
 
-fn wallpaper(buf: &mut Buffer, area: Rect, which: usize) {
-    let (_, a, b) = WALLPAPERS[which % WALLPAPERS.len()];
-    let span = f32::from(area.height.max(2) - 1);
-    for y in area.top()..area.bottom() {
-        let t = f32::from(y - area.y) / span;
-        let mix =
-            |from: u8, to: u8| (f32::from(from) + (f32::from(to) - f32::from(from)) * t) as u8;
-        let bg = Color::Rgb(mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2));
-        for x in area.left()..area.right() {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.reset();
-                cell.set_bg(bg);
-            }
+    if app.config.theme != 0 {
+        let theme = app.config.theme;
+        for cell in &mut f.buffer_mut().content {
+            cell.fg = theme::remap(cell.fg, theme);
+            cell.bg = theme::remap(cell.bg, theme);
         }
     }
 }
@@ -164,16 +157,19 @@ fn dock(f: &mut Frame, screen: Rect, app: &mut App) {
     if screen.height < 5 {
         return;
     }
-    let mut items: Vec<(String, Hit)> = [
-        (" >_ Терминал ", Action::Terminal),
-        (" ▸ Файлы ", Action::Files),
-        (" ⎇ Git ", Action::Git),
-        (" ✎ Заметки ", Action::Notes),
-        (" ▤ Монитор ", Action::Monitor),
-        (" ⚙ Настройки ", Action::Settings),
-    ]
-    .map(|(label, action)| (label.to_string(), Hit::Run(action)))
-    .into();
+    let mut items: Vec<(String, Hit)> = app
+        .config
+        .dock
+        .iter()
+        .filter_map(|key| {
+            if let Some(&(_, label, action)) = BUILTIN.iter().find(|b| b.0 == key) {
+                return Some((format!(" {label} "), Hit::Run(action)));
+            }
+            let i = app.config.custom.iter().position(|c| c.0 == *key)?;
+            Some((format!(" ◇ {key} "), Hit::Custom(i)))
+        })
+        .collect();
+    items.push((" ⊞ ".into(), Hit::Run(Action::Apps)));
     for w in app.wm.windows.iter().filter(|w| w.minimized) {
         items.push((format!(" ▁ {} ", w.content.title()), Hit::Window(w.id)));
     }
@@ -204,11 +200,11 @@ fn dock(f: &mut Frame, screen: Rect, app: &mut App) {
     }
 }
 
-fn spotlight(f: &mut Frame, screen: Rect, app: &App) {
-    let Some(s) = &app.spotlight else { return };
+fn picker(f: &mut Frame, screen: Rect, app: &App) {
+    let Some(s) = &app.picker else { return };
     let found = s.matches();
-    let width = 50.min(screen.width);
-    let height = (found.len() as u16 + 4).min(screen.height);
+    let width = 60.min(screen.width);
+    let height = (found.len() as u16 + 4).clamp(5, 24).min(screen.height);
     let rect = Rect::new(
         (screen.width - width) / 2,
         (screen.height - height) / 3,
@@ -218,22 +214,30 @@ fn spotlight(f: &mut Frame, screen: Rect, app: &App) {
     let mut lines = vec![Line::from(format!(" ⌕ {}▏", s.query)), Line::from("")];
     let rows = usize::from(height.saturating_sub(4));
     let top = scroll_offset(0, s.selected, rows, found.len());
-    for (i, (_, name, keys)) in found.iter().enumerate().skip(top).take(rows) {
-        let pad =
-            usize::from(width.saturating_sub(4)).saturating_sub(name.chars().count() + keys.len());
-        let line = Line::from(format!(" {name}{}{keys} ", " ".repeat(pad)));
+    for (i, item) in found.iter().enumerate().skip(top).take(rows) {
+        let room =
+            usize::from(width.saturating_sub(4)).saturating_sub(item.hint.chars().count() + 1);
+        let label: String = item.label.chars().take(room).collect();
+        let pad = room + 1 - label.chars().count();
+        let line = Line::from(format!(" {label}{}{} ", " ".repeat(pad), item.hint));
         lines.push(if i == s.selected {
             line.style(theme::selected(app.config.accent_color()))
         } else {
             line
         });
     }
+    let help = if s.title == "Приложения" {
+        " Tab: закрепить  Enter на пустом поиске-команде: добавить "
+    } else {
+        ""
+    };
     f.render_widget(Clear, rect);
     f.render_widget(
         Paragraph::new(lines).block(
             Block::bordered()
                 .border_type(BorderType::Rounded)
-                .title(" Spotlight ")
+                .title(format!(" {} ", s.title))
+                .title_bottom(help)
                 .style(Style::new().bg(PANEL).fg(FG)),
         ),
         rect,
