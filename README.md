@@ -55,13 +55,24 @@ A real screen, trimmed to fit:
 | **Terminal** | A real shell. Tabs, split view, scrollback, select-to-copy. htop and vim get your mouse |
 | **Files** | Our own file manager: copy, move, rename, delete, search |
 | **Git** | Stage, diff, commit, log, branches, push, pull. Stop memorizing flags |
-| **Store** | 50 tools and ready-made packs via apt, dnf, pacman, brew and npm |
+| **Store** | 56 tools and ready-made packs via apt, dnf, pacman, brew and npm |
 | **Monitor** | CPU, RAM, open TCP ports, processes. Kill what annoys you |
 | **Notes** | Autosaved. Your 3 a.m. ideas survive |
 | **Settings** | Themes, accents, wallpapers, editor |
 
 Plus: session restore, clipboard history, project switcher, your own apps in the dock,
 and image wallpapers in true pixels on Kitty, Ghostty and WezTerm (half-blocks elsewhere).
+
+## BETTER WITH N.SUITE
+
+[n.suite](https://github.com/northlinng/n.suite) is our server toolkit. Together they click:
+
+- Install, update and remove it from the Store, tab **n.suite** (Ubuntu / apt).
+- `stk`, `nexp`, `nmail`, `nbots` show up in the app list. `Tab` pins them to the dock.
+- Already have `nsuite` on the box? First launch comes up in n.suite colors.
+- Terminal windows advertise truecolor, so n.suite renders with its full gradients.
+
+Neither one needs the other.
 
 ## MUSCLE MEMORY
 
@@ -83,7 +94,7 @@ Drag a window by its title. Resize from the bottom-right corner.
 ## THE FINE PRINT
 
 - **Linux only.**
-- Young project, version 0.6. Expect rough edges, report them.
+- Young project, version 0.7. Expect rough edges, report them.
 - Settings, notes and session live in `~/.config/tuffos/`. Custom wallpapers go to
   `~/.config/tuffos/wallpapers/` (PNG, JPEG, WebP).
 - `tuffos --fresh` starts with a clean desktop.

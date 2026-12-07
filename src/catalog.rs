@@ -19,6 +19,8 @@ pub struct Package {
     names: [&'static str; 4],
     /// Пакет из npm, одинаковый для всех систем.
     npm: &'static str,
+    /// Программа набора n.suite: ставится его менеджером nsuite.
+    suite: &'static str,
     /// Системные вещи, удалять которые из стора нельзя.
     pub keep: bool,
     /// Программа с полноэкранным интерфейсом, её можно открыть из списка приложений.
@@ -39,6 +41,7 @@ const fn p(
         bin,
         names,
         npm: "",
+        suite: "",
         keep: false,
         tui: false,
     }
@@ -67,8 +70,42 @@ const fn npm(
         bin,
         names: [""; 4],
         npm: pkg,
+        suite: "",
         keep: false,
         tui: true,
+    }
+}
+
+const fn suite(
+    name: &'static str,
+    about: &'static str,
+    bin: &'static str,
+    id: &'static str,
+) -> Package {
+    let mut pkg = p(name, "n.suite", about, bin, [""; 4]);
+    pkg.suite = id;
+    pkg.tui = true;
+    pkg
+}
+
+/// У n.panel интерфейс в браузере, в списке приложений ей делать нечего.
+const fn web(mut pkg: Package) -> Package {
+    pkg.tui = false;
+    pkg
+}
+
+const GET_SUITE: &str =
+    "curl -fsSL https://raw.githubusercontent.com/northlinng/n.suite/main/get.sh";
+
+/// n.suite рассчитан на Ubuntu, поэтому без apt команд нет.
+fn suite_command(pkg: &Package, verb: &str, ready: bool, sudo: &str) -> String {
+    let id = pkg.suite;
+    match (verb, ready) {
+        (_, true) => format!("{sudo}nsuite {verb} {id}"),
+        // Менеджера ещё нет: его вместе с программой принесёт установщик.
+        // Без аргументов он открывает мастер настройки сервера.
+        (_, false) if id == "core" => format!("{GET_SUITE} | {sudo}bash"),
+        (_, false) => format!("{GET_SUITE} | {sudo}bash -s -- {id}"),
     }
 }
 
@@ -77,6 +114,32 @@ const fn same(n: &'static str) -> [&'static str; 4] {
 }
 
 pub const PACKAGES: &[Package] = &[
+    keep(suite(
+        "n.suite",
+        "Менеджер набора и мастер настройки сервера",
+        "nsuite",
+        "core",
+    )),
+    suite(
+        "VPS STK",
+        "Пульт сервера: сайты, службы, бэкапы, файрвол",
+        "stk",
+        "stk",
+    ),
+    suite(
+        "n.exp",
+        "Файловый менеджер, удобный с телефона",
+        "nexp",
+        "exp",
+    ),
+    suite("n.mail", "Почта в терминале и в браузере", "nmail", "mail"),
+    suite("n.bots", "Telegram-боты и сторож сервера", "nbots", "bots"),
+    web(suite(
+        "n.panel",
+        "Веб-панель сервера в браузере",
+        "npanel",
+        "panel",
+    )),
     npm(
         "Claude Code",
         "AI-агент Anthropic",
@@ -404,6 +467,10 @@ pub fn pack_command(names: &[&str], manager: Option<Manager>, root: bool) -> Opt
 
 pub fn update_command(pkg: &Package, manager: Option<Manager>, root: bool) -> Option<String> {
     let sudo = if root { "" } else { "sudo " };
+    if !pkg.suite.is_empty() {
+        return (manager == Some(Manager::Apt))
+            .then(|| suite_command(pkg, "update", in_path("nsuite"), sudo));
+    }
     if !pkg.npm.is_empty() {
         return Some(format!("{sudo}npm install -g {}@latest", pkg.npm));
     }
@@ -458,6 +525,11 @@ pub fn command(
     remove: bool,
 ) -> Option<String> {
     let sudo = if root { "" } else { "sudo " };
+    if !pkg.suite.is_empty() {
+        let verb = if remove { "remove" } else { "install" };
+        let allowed = manager == Some(Manager::Apt) && !(remove && pkg.keep);
+        return allowed.then(|| suite_command(pkg, verb, in_path("nsuite"), sudo));
+    }
     if !pkg.npm.is_empty() {
         let verb = if remove { "uninstall" } else { "install" };
         return Some(format!("{sudo}npm {verb} -g {}", pkg.npm));
@@ -500,6 +572,22 @@ mod tests {
         );
         assert_eq!(
             command(find("lazygit"), Some(Manager::Apt), true, false),
+            None
+        );
+    }
+
+    #[test]
+    fn suite_programs_go_through_nsuite() {
+        let stk = find("VPS STK");
+        assert_eq!(
+            suite_command(stk, "install", true, "sudo "),
+            "sudo nsuite install stk"
+        );
+        assert!(suite_command(stk, "install", false, "sudo ").ends_with("| sudo bash -s -- stk"));
+        assert!(suite_command(find("n.suite"), "install", false, "").ends_with("| bash"));
+        assert_eq!(command(stk, Some(Manager::Pacman), false, false), None);
+        assert_eq!(
+            command(find("n.suite"), Some(Manager::Apt), false, true),
             None
         );
     }

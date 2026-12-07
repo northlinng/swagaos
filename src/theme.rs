@@ -10,26 +10,28 @@ pub const RED: Color = Color::Rgb(255, 95, 87);
 pub const YELLOW: Color = Color::Rgb(254, 188, 46);
 pub const GREEN: Color = Color::Rgb(40, 200, 64);
 
-pub const ACCENTS: [(&str, Color); 5] = [
+pub const ACCENTS: [(&str, Color); 6] = [
     ("Синий", Color::Rgb(10, 132, 255)),
     ("Фиолетовый", Color::Rgb(160, 90, 242)),
     ("Розовый", Color::Rgb(255, 55, 95)),
     ("Оранжевый", Color::Rgb(230, 130, 10)),
     ("Графит", Color::Rgb(100, 100, 112)),
+    ("n.suite", Color::Rgb(139, 109, 255)),
 ];
 
 type Rgb = (u8, u8, u8);
 
-pub const WALLPAPERS: [(&str, Rgb, Rgb); 5] = [
+pub const WALLPAPERS: [(&str, Rgb, Rgb); 6] = [
     ("Сумерки", (24, 20, 52), (120, 52, 110)),
     ("Океан", (8, 32, 50), (20, 110, 110)),
     ("Графит", (12, 12, 14), (60, 60, 68)),
     ("Закат", (50, 18, 20), (180, 96, 40)),
     ("Лес", (8, 24, 16), (44, 104, 60)),
+    ("n.suite", (10, 8, 26), (62, 36, 118)),
 ];
 
 /// Темы: фон окна, панели, текст, приглушённый текст.
-pub const THEMES: [(&str, [Color; 4]); 4] = [
+pub const THEMES: [(&str, [Color; 4]); 5] = [
     ("Графит", [BG, PANEL, FG, DIM]),
     (
         "Nord",
@@ -56,6 +58,15 @@ pub const THEMES: [(&str, [Color; 4]); 4] = [
             Color::Rgb(226, 226, 232),
             Color::Rgb(28, 28, 32),
             Color::Rgb(110, 110, 120),
+        ],
+    ),
+    (
+        "n.suite",
+        [
+            Color::Rgb(22, 18, 44),
+            Color::Rgb(36, 30, 72),
+            Color::Rgb(226, 226, 245),
+            Color::Rgb(121, 126, 168),
         ],
     ),
 ];

@@ -11,10 +11,11 @@ use super::{Applet, Ctx, Request, draw_list, step};
 use crate::catalog::{self, Manager, PACKAGES, PACKS, Package};
 use crate::theme::{DIM, PANEL, selected};
 
-const PACK_TAB: usize = 8;
-const TABS: [&str; 9] = [
+const PACK_TAB: usize = 9;
+const TABS: [&str; 10] = [
     "Все",
     "Установленные",
+    "n.suite",
     "AI",
     "Приложения",
     "Редакторы",

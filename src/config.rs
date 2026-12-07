@@ -106,7 +106,18 @@ impl Config {
     pub fn load(dir: &Path) -> Self {
         fs::read_to_string(dir.join("config"))
             .map(|s| Self::parse(&s))
-            .unwrap_or_default()
+            .unwrap_or_else(|_| Self::fresh(crate::catalog::in_path("nsuite")))
+    }
+
+    /// Настройки первого запуска: на сервере с n.suite берём его цвета.
+    fn fresh(with_suite: bool) -> Self {
+        let mut config = Self::default();
+        if with_suite {
+            config.theme = THEMES.iter().position(|t| t.0 == "n.suite").unwrap_or(0);
+            config.accent = ACCENTS.iter().position(|a| a.0 == "n.suite").unwrap_or(0);
+            config.wallpaper = "n.suite".into();
+        }
+        config
     }
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
@@ -160,6 +171,15 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(Config::parse(&c.serialize()), c);
+    }
+
+    #[test]
+    fn suite_server_starts_in_suite_colors() {
+        let config = Config::fresh(true);
+        assert_eq!(THEMES[config.theme].0, "n.suite");
+        assert_eq!(ACCENTS[config.accent].0, "n.suite");
+        assert_eq!(config.wallpaper, "n.suite");
+        assert_eq!(Config::fresh(false).theme, 0);
     }
 
     #[test]

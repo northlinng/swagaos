@@ -82,6 +82,8 @@ impl Term {
             }
         };
         cmd.env("TERM", "xterm-256color");
+        // Окна рисуют полный цвет: без этой подсказки n.ui и многие TUI берут 256.
+        cmd.env("COLORTERM", "truecolor");
         cmd.cwd(dir);
         let child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);
