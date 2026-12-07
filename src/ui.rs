@@ -32,6 +32,7 @@ pub fn draw(f: &mut Frame, app: &mut App, paper: &mut Wallpaper) {
         .find(|w| Some(w.id) == focused && w.fullscreen);
     if let Some(w) = full {
         f.render_widget(Clear, screen);
+        paper.hide();
         f.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), screen);
         w.content.draw(f, screen, true, &mut ctx);
     } else {
@@ -67,6 +68,7 @@ pub fn draw(f: &mut Frame, app: &mut App, paper: &mut Wallpaper) {
         dock(f, screen, app);
     }
 
+    toasts(f, screen, app);
     if app.picker.is_some() {
         picker(f, screen, app);
     }
@@ -129,30 +131,27 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
     }
 
     let free = screen.width.saturating_sub(x);
-    let (right, style) = match &app.notice {
-        Some((text, _)) => (format!("{text} "), style.fg(YELLOW)),
-        None => {
-            let clock = if app.config.clock_24h {
-                "%H:%M"
-            } else {
-                "%I:%M %p"
-            };
-            let mut extra = String::new();
-            if let Some(net) = &app.stats.net {
-                extra.push_str(&format!("⇅ {net}  "));
-            }
-            if let Some((level, charging)) = app.stats.battery {
-                let mark = if charging { "+" } else { "" };
-                extra.push_str(&format!("BAT {level}%{mark}  "));
-            }
-            let text = format!(
-                "{extra}CPU {:>3.0}%  RAM {:>3.0}%  {} ",
-                app.stats.cpu * 100.0,
-                app.stats.mem_ratio() * 100.0,
-                chrono::Local::now().format(clock)
-            );
-            (text, style)
+    let right = {
+        let clock = if app.config.clock_24h {
+            "%H:%M"
+        } else {
+            "%I:%M %p"
+        };
+        let mut extra = String::new();
+        if let Some(net) = &app.stats.net {
+            extra.push_str(&format!("⇅ {net}  "));
         }
+        if let Some((level, charging)) = app.stats.battery {
+            let mark = if charging { "+" } else { "" };
+            extra.push_str(&format!("BAT {level}%{mark}  "));
+        }
+        let text = format!(
+            "{extra}CPU {:>3.0}%  RAM {:>3.0}%  {} ",
+            app.stats.cpu * 100.0,
+            app.stats.mem_ratio() * 100.0,
+            chrono::Local::now().format(clock)
+        );
+        text
     };
     let width = (Line::from(right.as_str()).width() as u16).min(free);
     if width > 0 {
@@ -206,6 +205,28 @@ fn dock(f: &mut Frame, screen: Rect, app: &mut App) {
     let mut x = rect.x + 2;
     for (label, hit) in items {
         button(f, app, &mut x, rect.y + 1, &label, style, hit);
+    }
+}
+
+fn toasts(f: &mut Frame, screen: Rect, app: &App) {
+    let mut y = 2;
+    for (text, _) in app.toasts.iter().rev() {
+        let width = (Line::from(text.as_str()).width() as u16 + 4).min(screen.width);
+        let rect = Rect::new(screen.width - width, y, width, 3);
+        if rect.bottom() > screen.height {
+            break;
+        }
+        f.render_widget(Clear, rect);
+        f.render_widget(
+            Paragraph::new(format!(" {text}")).block(
+                Block::bordered()
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::new().fg(app.config.accent_color()))
+                    .style(Style::new().bg(PANEL).fg(FG)),
+            ),
+            rect,
+        );
+        y += 3;
     }
 }
 

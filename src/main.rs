@@ -62,10 +62,12 @@ fn run(terminal: &mut DefaultTerminal, fresh: bool) -> Result<()> {
         app.run(app::Action::Terminal);
     }
     let mut paper = wallpaper::Wallpaper::default();
+    paper.kitty = wallpaper::kitty_supported(|k| std::env::var(k).ok());
     let mut saved = Instant::now();
     while !app.quit {
         app.tick();
         terminal.draw(|f| ui::draw(f, &mut app, &mut paper))?;
+        app.outbox.push_str(&std::mem::take(&mut paper.outbox));
         if !app.outbox.is_empty() {
             let mut out = stdout();
             out.write_all(std::mem::take(&mut app.outbox).as_bytes())?;
@@ -87,5 +89,7 @@ fn run(terminal: &mut DefaultTerminal, fresh: bool) -> Result<()> {
         }
     }
     app.save_session();
+    paper.hide();
+    stdout().write_all(paper.outbox.as_bytes())?;
     Ok(())
 }

@@ -70,6 +70,9 @@ pub fn remap(color: Color, theme: usize) -> Color {
         .map_or(color, |i| target[i])
 }
 
+/// Узоры из точек Брайля поверх тёмного фона.
+pub const PATTERNS: [&str; 2] = ["Звёзды", "Контуры"];
+
 pub fn selected(accent: Color) -> Style {
     Style::new().bg(accent).fg(Color::White)
 }

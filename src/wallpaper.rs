@@ -1,15 +1,17 @@
 //! Обои: градиенты и картинки пользователя (полублоки, два пикселя на ячейку).
 
 use std::fs;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use image::imageops::FilterType;
-use image::{ImageReader, RgbImage};
+use image::{ImageFormat, ImageReader, RgbImage};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use crate::theme::WALLPAPERS;
+use crate::clipboard::base64;
+use crate::theme::{PATTERNS, WALLPAPERS};
 
 /// Файлы картинок из каталога обоев.
 pub fn images(dir: &Path) -> Vec<String> {
@@ -33,13 +35,59 @@ pub fn images(dir: &Path) -> Vec<String> {
 pub fn all(dir: &Path) -> Vec<String> {
     WALLPAPERS
         .iter()
-        .map(|w| w.0.to_string())
+        .map(|w| w.0)
+        .chain(PATTERNS)
+        .map(str::to_string)
         .chain(images(dir))
         .collect()
 }
 
+const KITTY_ID: u32 = 77;
+/// Ниже этого уровня картинка лежит под ячейками с собственным фоном, то есть под окнами.
+const KITTY_Z: i32 = -1_073_741_825;
+
+/// Умеет ли внешний терминал графический протокол Kitty.
+pub fn kitty_supported(env: impl Fn(&str) -> Option<String>) -> bool {
+    // Мультиплексоры протокол не пропускают.
+    if env("TMUX").is_some() || env("STY").is_some() {
+        return false;
+    }
+    env("KITTY_WINDOW_ID").is_some()
+        || env("TERM").is_some_and(|t| t.contains("kitty") || t.contains("ghostty"))
+        || env("TERM_PROGRAM").is_some_and(|t| t == "WezTerm" || t == "ghostty")
+}
+
+fn kitty_transmit(png: &[u8], cols: u16, rows: u16) -> String {
+    let data = base64(png);
+    let mut out = String::from("\x1b7\x1b[H");
+    let chunks: Vec<&[u8]> = data.as_bytes().chunks(4096).collect();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let more = u8::from(i + 1 < chunks.len());
+        out.push_str("\x1b_G");
+        if i == 0 {
+            out.push_str(&format!(
+                "a=T,f=100,i={KITTY_ID},p=1,c={cols},r={rows},z={KITTY_Z},C=1,q=2,"
+            ));
+        }
+        out.push_str(&format!("m={more};"));
+        out.push_str(std::str::from_utf8(chunk).unwrap_or_default());
+        out.push_str("\x1b\\");
+    }
+    out.push_str("\x1b8");
+    out
+}
+
+pub fn kitty_delete() -> String {
+    format!("\x1b_Ga=d,d=I,i={KITTY_ID},q=2\x1b\\")
+}
+
 #[derive(Default)]
 pub struct Wallpaper {
+    /// Рисовать картинки в настоящих пикселях (графика Kitty).
+    pub kitty: bool,
+    /// Байты для внешнего терминала.
+    pub outbox: String,
+    shown: Option<(PathBuf, u16, u16)>,
     key: Option<(PathBuf, u16, u16)>,
     pixels: Option<RgbImage>,
 }
@@ -62,9 +110,52 @@ impl Wallpaper {
         self.pixels.as_ref()
     }
 
+    /// Убирает картинку Kitty, если она на экране.
+    pub fn hide(&mut self) {
+        if self.shown.take().is_some() {
+            self.outbox.push_str(&kitty_delete());
+        }
+    }
+
+    fn paint_kitty(&mut self, path: &Path, area: Rect) -> bool {
+        let key = (path.to_path_buf(), area.width, area.height);
+        if self.shown.as_ref() == Some(&key) {
+            return true;
+        }
+        let png = ImageReader::open(path)
+            .ok()
+            .and_then(|r| r.with_guessed_format().ok())
+            .and_then(|r| r.decode().ok())
+            .and_then(|img| {
+                let mut bytes = Cursor::new(Vec::new());
+                img.thumbnail(1920, 1200)
+                    .write_to(&mut bytes, ImageFormat::Png)
+                    .ok()?;
+                Some(bytes.into_inner())
+            });
+        let Some(png) = png else { return false };
+        self.hide();
+        self.outbox
+            .push_str(&kitty_transmit(&png, area.width, area.height));
+        self.shown = Some(key);
+        true
+    }
+
     pub fn paint(&mut self, buf: &mut Buffer, area: Rect, name: &str, dir: &Path) {
         let gradient = WALLPAPERS.iter().find(|w| w.0 == name);
-        if gradient.is_none()
+        let picture = gradient.is_none() && !PATTERNS.contains(&name);
+        if picture && self.kitty && !area.is_empty() && self.paint_kitty(&dir.join(name), area) {
+            for y in area.top()..area.bottom() {
+                for x in area.left()..area.right() {
+                    if let Some(cell) = buf.cell_mut((x, y)) {
+                        cell.reset();
+                    }
+                }
+            }
+            return;
+        }
+        self.hide();
+        if picture
             && !area.is_empty()
             && let Some(img) = self.load(dir.join(name), area.width, area.height)
         {
@@ -98,5 +189,64 @@ impl Wallpaper {
                 }
             }
         }
+        if PATTERNS.contains(&name) {
+            for y in area.top()..area.bottom() {
+                for x in area.left()..area.right() {
+                    let dot = pattern(name == PATTERNS[0], x, y);
+                    if let (Some(c), Some(cell)) = (dot, buf.cell_mut((x, y))) {
+                        cell.set_char(c).set_fg(Color::Rgb(150, 150, 190));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Символ Брайля для ячейки: 2×4 точки. Результат зависит только от координат.
+fn pattern(stars: bool, x: u16, y: u16) -> Option<char> {
+    const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
+    let mut mask = 0;
+    for (dx, column) in BITS.iter().enumerate() {
+        for (dy, bit) in column.iter().enumerate() {
+            let (px, py) = (u32::from(x) * 2 + dx as u32, u32::from(y) * 4 + dy as u32);
+            let lit = if stars {
+                let h = (px.wrapping_mul(374_761_393) ^ py.wrapping_mul(668_265_263))
+                    .wrapping_mul(1_274_126_177);
+                (h >> 16).is_multiple_of(149)
+            } else {
+                let (fx, fy) = (px as f32 / 23.0, py as f32 / 19.0);
+                let v = fx.sin() + fy.cos() + ((fx + fy) * 0.6).sin();
+                (v * 3.0).rem_euclid(1.0) < 0.09
+            };
+            if lit {
+                mask |= bit;
+            }
+        }
+    }
+    (mask != 0).then(|| char::from_u32(0x2800 + mask)).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kitty_is_detected_but_not_inside_tmux() {
+        let env = |vars: &'static [(&str, &str)]| {
+            move |k: &str| vars.iter().find(|v| v.0 == k).map(|v| v.1.to_string())
+        };
+        assert!(kitty_supported(env(&[("TERM", "xterm-kitty")])));
+        assert!(!kitty_supported(env(&[
+            ("TERM", "xterm-kitty"),
+            ("TMUX", "1")
+        ])));
+        assert!(!kitty_supported(env(&[("TERM", "xterm-256color")])));
+    }
+
+    #[test]
+    fn kitty_payload_is_chunked() {
+        let out = kitty_transmit(&[0; 10_000], 80, 24);
+        assert_eq!(out.matches("\x1b_G").count(), 4);
+        assert_eq!(out.matches("m=0;").count(), 1);
     }
 }

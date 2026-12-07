@@ -1,0 +1,23 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: |
+          name=swagaos-linux-x86_64.tar.gz
+          tar -czf "$name" -C target/release swagaos
+          sha256sum "$name" > "$name.sha256"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" swagaos-linux-x86_64.tar.gz* --draft --title "SwagaOS $GITHUB_REF_NAME" --generate-notes

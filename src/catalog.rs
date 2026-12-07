@@ -354,6 +354,70 @@ pub const PACKAGES: &[Package] = &[
     p("FFmpeg", "CLI", "Видео и звук", "ffmpeg", same("ffmpeg")),
 ];
 
+/// Наборы пакетов, которые ставятся одной командой.
+pub const PACKS: [(&str, &[&str]); 4] = [
+    (
+        "Веб-разработка",
+        &["Git", "Node.js", "npm", "nginx", "SQLite", "jq", "HTTPie"],
+    ),
+    (
+        "Системный набор",
+        &[
+            "htop", "ncdu", "tmux", "rsync", "ripgrep", "fd", "fzf", "tree",
+        ],
+    ),
+    ("Python", &["Python", "pipx", "SQLite", "jq"]),
+    ("AI-агенты", &["Claude Code", "Codex", "Gemini CLI"]),
+];
+
+/// Ставит всё, чего ещё нет. None, если ставить нечего.
+pub fn pack_command(names: &[&str], manager: Option<Manager>, root: bool) -> Option<String> {
+    let missing = PACKAGES
+        .iter()
+        .filter(|p| names.contains(&p.name) && !installed(p));
+    let (npm, system): (Vec<&Package>, Vec<&Package>) = missing.partition(|p| !p.npm.is_empty());
+    let sudo = if root { "" } else { "sudo " };
+    let mut commands = Vec::new();
+    if let Some(m) = manager {
+        let mut list: Vec<&str> = system
+            .iter()
+            .map(|p| p.names[m as usize])
+            .filter(|n| !n.is_empty())
+            .collect();
+        list.dedup();
+        if !list.is_empty() {
+            let verb = match m {
+                Manager::Apt => format!("{sudo}apt-get install"),
+                Manager::Dnf => format!("{sudo}dnf install"),
+                Manager::Pacman => format!("{sudo}pacman -S"),
+                Manager::Brew => "brew install".into(),
+            };
+            commands.push(format!("{verb} {}", list.join(" ")));
+        }
+    }
+    if !npm.is_empty() {
+        let list: Vec<&str> = npm.iter().map(|p| p.npm).collect();
+        commands.push(format!("{sudo}npm install -g {}", list.join(" ")));
+    }
+    (!commands.is_empty()).then(|| commands.join(" && "))
+}
+
+pub fn update_command(pkg: &Package, manager: Option<Manager>, root: bool) -> Option<String> {
+    let sudo = if root { "" } else { "sudo " };
+    if !pkg.npm.is_empty() {
+        return Some(format!("{sudo}npm install -g {}@latest", pkg.npm));
+    }
+    let manager = manager?;
+    let name = pkg.names[manager as usize];
+    (!name.is_empty()).then(|| match manager {
+        Manager::Apt => format!("{sudo}apt-get install --only-upgrade {name}"),
+        Manager::Dnf => format!("{sudo}dnf upgrade {name}"),
+        // Обновлять один пакет без всей системы в Arch небезопасно.
+        Manager::Pacman => format!("{sudo}pacman -Syu"),
+        Manager::Brew => format!("brew upgrade {name}"),
+    })
+}
+
 pub fn in_path(bin: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
@@ -438,6 +502,15 @@ mod tests {
             command(find("lazygit"), Some(Manager::Apt), true, false),
             None
         );
+    }
+
+    #[test]
+    fn packs_name_only_known_packages() {
+        for (pack, names) in PACKS {
+            for name in names {
+                assert!(PACKAGES.iter().any(|p| p.name == *name), "{pack}: {name}");
+            }
+        }
     }
 
     #[test]

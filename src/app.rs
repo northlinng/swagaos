@@ -123,7 +123,8 @@ pub struct App {
     pub wallpapers: Vec<String>,
     /// Байты, которые надо отдать внешнему терминалу (буфер обмена).
     pub outbox: String,
-    pub notice: Option<(String, Instant)>,
+    /// Всплывающие уведомления, новые в конце.
+    pub toasts: Vec<(String, Instant)>,
     pub quit: bool,
     cwd: PathBuf,
     drag: Option<Drag>,
@@ -158,7 +159,7 @@ impl App {
             wallpapers: Vec::new(),
             outbox: String::new(),
             saved_session: String::new(),
-            notice: None,
+            toasts: Vec::new(),
             quit: false,
             cwd: std::env::current_dir().unwrap_or_else(|_| config::home_dir()),
             drag: None,
@@ -251,17 +252,17 @@ impl App {
         }
         self.wm.windows.iter_mut().for_each(|w| w.content.tick());
         self.wm.windows.retain(|w| !w.content.finished());
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|n| n.1.elapsed() > Duration::from_secs(5))
-        {
-            self.notice = None;
-        }
+        self.toasts
+            .retain(|t| t.1.elapsed() < Duration::from_secs(5));
     }
 
     pub fn notify(&mut self, text: impl Into<String>) {
-        self.notice = Some((text.into(), Instant::now()));
+        let text = text.into();
+        self.toasts.retain(|t| t.0 != text);
+        self.toasts.push((text, Instant::now()));
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
     }
 
     fn open(&mut self, applet: Box<dyn Applet>) {
@@ -434,7 +435,6 @@ impl App {
     }
 
     fn key(&mut self, k: KeyEvent) {
-        self.notice = None;
         if self.picker.is_some() {
             return self.picker_key(k);
         }
@@ -755,7 +755,6 @@ impl App {
 
     fn click(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
-        self.notice = None;
         if self.picker.take().is_some() {
             return;
         }
