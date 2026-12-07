@@ -3,7 +3,7 @@
 # Права root не нужны.
 set -eu
 
-repo=https://github.com/northlinng/swagaos
+repo=https://github.com/northlinng/tuffos
 name=tuffos-linux-x86_64.tar.gz
 
 from_release() {

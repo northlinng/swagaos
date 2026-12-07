@@ -16,7 +16,7 @@ and traffic-light buttons. In a terminal. Yes, really.
 ## GET IT. NOW.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/northlinng/swagaos/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/northlinng/tuffos/main/install.sh | sh
 tuffos
 ```
 
