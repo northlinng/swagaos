@@ -1,64 +1,65 @@
-//! Отрисовка: обои, окна, верхняя панель, док, Spotlight.
+//! Отрисовка рабочего стола: обои, окна, верхняя панель, док, Spotlight.
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, BorderType, Clear, Gauge, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
-use crate::app::{Action, App, Content, Hit};
-use crate::sys::Stats;
-use crate::term::Term;
+use crate::app::{Action, App, Hit};
+use crate::apps::{Ctx, scroll_offset};
+use crate::theme::{self, BG, DIM, FG, GREEN, PANEL, RED, WALLPAPERS, YELLOW};
 use crate::wm::WORKSPACES;
-
-const BG: Color = Color::Rgb(18, 18, 22);
-const PANEL: Color = Color::Rgb(34, 34, 40);
-const FG: Color = Color::Rgb(232, 232, 237);
-const DIM: Color = Color::Rgb(120, 120, 132);
-const ACCENT: Color = Color::Rgb(10, 132, 255);
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let screen = f.area();
     app.hits.clear();
     let focused = app.wm.focused_id();
+    let accent = app.config.accent_color();
+    let mut ctx = Ctx {
+        config: &mut app.config,
+        stats: &app.stats,
+    };
 
     // Полный экран: только содержимое активного окна, без панелей.
-    if let Some(w) = app
+    let full = app
         .wm
         .windows
         .iter_mut()
-        .find(|w| Some(w.id) == focused && w.fullscreen)
-    {
+        .find(|w| Some(w.id) == focused && w.fullscreen);
+    if let Some(w) = full {
         f.render_widget(Clear, screen);
-        content(f, screen, &mut w.content, &app.stats, true);
+        f.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), screen);
+        w.content.draw(f, screen, true, &mut ctx);
     } else {
-        wallpaper(f.buffer_mut(), screen, app.wallpaper);
+        wallpaper(f.buffer_mut(), screen, ctx.config.wallpaper);
         let ws = app.wm.workspace;
         for w in &mut app.wm.windows {
             if w.workspace != ws || w.minimized {
                 continue;
             }
+            let rect = w.rect.intersection(screen);
             let active = Some(w.id) == focused;
-            let color = if active { ACCENT } else { DIM };
+            let color = if active { accent } else { DIM };
             let block = Block::bordered()
                 .border_type(BorderType::Rounded)
                 .border_style(Style::new().fg(color))
                 .style(Style::new().bg(BG).fg(FG))
                 .title(Line::from(w.content.title()).centered());
-            let inner = block.inner(w.rect);
-            f.render_widget(Clear, w.rect);
-            f.render_widget(block, w.rect);
-            for (dx, c) in [
-                (2, Color::Rgb(255, 95, 87)),
-                (4, Color::Rgb(254, 188, 46)),
-                (6, Color::Rgb(40, 200, 64)),
-            ] {
-                if let Some(cell) = f.buffer_mut().cell_mut((w.rect.x + dx, w.rect.y)) {
+            let inner = block.inner(rect);
+            f.render_widget(Clear, rect);
+            f.render_widget(block, rect);
+            for (dx, c) in [(2, RED), (4, YELLOW), (6, GREEN)] {
+                if dx < rect.width
+                    && let Some(cell) = f.buffer_mut().cell_mut((rect.x + dx, rect.y))
+                {
                     cell.set_symbol("●").set_fg(c);
                 }
             }
-            content(f, inner, &mut w.content, &app.stats, active);
+            if !inner.is_empty() {
+                w.content.draw(f, inner, active, &mut ctx);
+            }
         }
         top_bar(f, screen, app);
         dock(f, screen, app);
@@ -69,16 +70,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 }
 
-type Rgb = (u8, u8, u8);
-
 fn wallpaper(buf: &mut Buffer, area: Rect, which: usize) {
-    const THEMES: [(Rgb, Rgb); 4] = [
-        ((24, 20, 52), (120, 52, 110)),
-        ((8, 32, 50), (20, 110, 110)),
-        ((12, 12, 14), (60, 60, 68)),
-        ((50, 18, 20), (180, 96, 40)),
-    ];
-    let (a, b) = THEMES[which % THEMES.len()];
+    let (_, a, b) = WALLPAPERS[which % WALLPAPERS.len()];
     let span = f32::from(area.height.max(2) - 1);
     for y in area.top()..area.bottom() {
         let t = f32::from(y - area.y) / span;
@@ -97,9 +90,11 @@ fn wallpaper(buf: &mut Buffer, area: Rect, which: usize) {
 fn button(f: &mut Frame, app: &mut App, x: &mut u16, y: u16, label: &str, style: Style, hit: Hit) {
     let width = Line::from(label).width() as u16;
     let rect = Rect::new(*x, y, width, 1).intersection(f.area());
-    f.render_widget(Paragraph::new(label).style(style), rect);
-    app.hits.push((rect, hit));
-    *x += width + 1;
+    if !rect.is_empty() {
+        f.render_widget(Paragraph::new(label).style(style), rect);
+        app.hits.push((rect, hit));
+    }
+    *x = x.saturating_add(width + 1);
 }
 
 fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
@@ -125,7 +120,7 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
     x += 1;
     for ws in 0..WORKSPACES {
         let s = if ws == app.wm.workspace {
-            style.bg(ACCENT)
+            theme::selected(app.config.accent_color())
         } else {
             style.fg(DIM)
         };
@@ -140,38 +135,58 @@ fn top_bar(f: &mut Frame, screen: Rect, app: &mut App) {
         );
     }
 
-    if let Some(e) = &app.error {
-        let rect = Rect::new(x + 1, 0, screen.width.saturating_sub(x + 1), 1);
-        f.render_widget(Paragraph::new(e.as_str()).style(style.fg(Color::Red)), rect);
-        return;
+    let free = screen.width.saturating_sub(x);
+    let (right, style) = match &app.notice {
+        Some((text, _)) => (format!("{text} "), style.fg(YELLOW)),
+        None => {
+            let clock = if app.config.clock_24h {
+                "%H:%M"
+            } else {
+                "%I:%M %p"
+            };
+            let text = format!(
+                "CPU {:>3.0}%  RAM {:>3.0}%  {} ",
+                app.stats.cpu * 100.0,
+                app.stats.mem_ratio() * 100.0,
+                chrono::Local::now().format(clock)
+            );
+            (text, style)
+        }
+    };
+    let width = (Line::from(right.as_str()).width() as u16).min(free);
+    if width > 0 {
+        let rect = Rect::new(screen.width - width, 0, width, 1);
+        f.render_widget(Paragraph::new(right).style(style), rect);
     }
-    let right = format!(
-        "CPU {:>3.0}%  RAM {:>3.0}%  {} ",
-        app.stats.cpu * 100.0,
-        app.stats.mem_ratio() * 100.0,
-        chrono::Local::now().format("%H:%M")
-    );
-    let width = (right.len() as u16).min(screen.width.saturating_sub(x));
-    let rect = Rect::new(screen.width - width, 0, width, 1);
-    f.render_widget(Paragraph::new(right).style(style), rect);
 }
 
 fn dock(f: &mut Frame, screen: Rect, app: &mut App) {
     if screen.height < 5 {
         return;
     }
-    let mut items: Vec<(String, Hit)> = vec![
-        (" >_ Терминал ".into(), Hit::Run(Action::NewTerminal)),
-        (" ▤ Монитор ".into(), Hit::Run(Action::OpenMonitor)),
-        (" ⌕ Spotlight ".into(), Hit::Run(Action::Spotlight)),
-    ];
+    let mut items: Vec<(String, Hit)> = [
+        (" >_ Терминал ", Action::Terminal),
+        (" ▸ Файлы ", Action::Files),
+        (" ⎇ Git ", Action::Git),
+        (" ✎ Заметки ", Action::Notes),
+        (" ▤ Монитор ", Action::Monitor),
+        (" ⚙ Настройки ", Action::Settings),
+    ]
+    .map(|(label, action)| (label.to_string(), Hit::Run(action)))
+    .into();
     for w in app.wm.windows.iter().filter(|w| w.minimized) {
         items.push((format!(" ▁ {} ", w.content.title()), Hit::Window(w.id)));
     }
-    let inner: u16 = items
-        .iter()
-        .map(|i| Line::from(i.0.as_str()).width() as u16 + 1)
-        .sum();
+    let width_of = |s: &str| Line::from(s).width() as u16;
+    // В узком терминале оставляем у кнопок только значки.
+    let total: u16 = items.iter().map(|i| width_of(&i.0) + 1).sum();
+    if total + 3 > screen.width {
+        for (label, _) in &mut items {
+            let icon = label.split_whitespace().next().unwrap_or("?");
+            *label = format!(" {icon} ");
+        }
+    }
+    let inner: u16 = items.iter().map(|i| width_of(&i.0) + 1).sum();
     let width = (inner + 3).min(screen.width);
     let rect = Rect::new((screen.width - width) / 2, screen.height - 3, width, 3);
     let style = Style::new().bg(PANEL).fg(FG);
@@ -189,108 +204,6 @@ fn dock(f: &mut Frame, screen: Rect, app: &mut App) {
     }
 }
 
-fn content(f: &mut Frame, area: Rect, content: &mut Content, stats: &Stats, active: bool) {
-    match content {
-        Content::Terminal(t) => terminal(f, area, t, active),
-        Content::Monitor => monitor(f, area, stats),
-    }
-}
-
-fn terminal(f: &mut Frame, area: Rect, term: &mut Term, active: bool) {
-    term.resize(area.height, area.width);
-    let Ok(parser) = term.parser.lock() else {
-        return;
-    };
-    let screen = parser.screen();
-    for row in 0..area.height {
-        for col in 0..area.width {
-            let Some(src) = screen.cell(row, col) else {
-                continue;
-            };
-            let Some(dst) = f.buffer_mut().cell_mut((area.x + col, area.y + row)) else {
-                continue;
-            };
-            let mut m = Modifier::empty();
-            m.set(Modifier::BOLD, src.bold());
-            m.set(Modifier::ITALIC, src.italic());
-            m.set(Modifier::UNDERLINED, src.underline());
-            m.set(Modifier::REVERSED, src.inverse());
-            let symbol = match src.contents() {
-                "" if src.is_wide_continuation() => "",
-                "" => " ",
-                s => s,
-            };
-            dst.set_symbol(symbol);
-            dst.set_style(
-                Style::new()
-                    .fg(color(src.fgcolor(), FG))
-                    .bg(color(src.bgcolor(), BG)),
-            );
-            dst.modifier = m;
-        }
-    }
-    if active && !screen.hide_cursor() && screen.scrollback() == 0 {
-        let (row, col) = screen.cursor_position();
-        if row < area.height && col < area.width {
-            f.set_cursor_position((area.x + col, area.y + row));
-        }
-    }
-}
-
-fn color(c: vt100::Color, default: Color) -> Color {
-    match c {
-        vt100::Color::Default => default,
-        vt100::Color::Idx(i) => Color::Indexed(i),
-        vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
-    }
-}
-
-fn monitor(f: &mut Frame, area: Rect, s: &Stats) {
-    let [cpu, mem, info] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Min(0),
-    ])
-    .areas(area);
-    let gauge = |label: String, ratio: f64| {
-        Gauge::default()
-            .gauge_style(Style::new().fg(ACCENT).bg(PANEL))
-            .ratio(ratio.clamp(0.0, 1.0))
-            .label(label)
-    };
-    f.render_widget(
-        gauge(format!("CPU {:.0}%", s.cpu * 100.0), s.cpu),
-        Rect {
-            height: cpu.height.min(1),
-            ..cpu
-        },
-    );
-    let gib = |kb: u64| kb as f64 / 1_048_576.0;
-    f.render_widget(
-        gauge(
-            format!(
-                "RAM {:.1} / {:.1} ГиБ",
-                gib(s.mem_used_kb),
-                gib(s.mem_total_kb)
-            ),
-            s.mem_ratio(),
-        ),
-        Rect {
-            height: mem.height.min(1),
-            ..mem
-        },
-    );
-    let up = s.uptime_s;
-    let text = format!(
-        " Аптайм: {} д {} ч {} мин\n Нагрузка: {}",
-        up / 86400,
-        up % 86400 / 3600,
-        up % 3600 / 60,
-        s.load
-    );
-    f.render_widget(Paragraph::new(text), info);
-}
-
 fn spotlight(f: &mut Frame, screen: Rect, app: &App) {
     let Some(s) = &app.spotlight else { return };
     let found = s.matches();
@@ -303,12 +216,14 @@ fn spotlight(f: &mut Frame, screen: Rect, app: &App) {
         height,
     );
     let mut lines = vec![Line::from(format!(" ⌕ {}▏", s.query)), Line::from("")];
-    for (i, (_, name, keys)) in found.iter().enumerate() {
+    let rows = usize::from(height.saturating_sub(4));
+    let top = scroll_offset(0, s.selected, rows, found.len());
+    for (i, (_, name, keys)) in found.iter().enumerate().skip(top).take(rows) {
         let pad =
             usize::from(width.saturating_sub(4)).saturating_sub(name.chars().count() + keys.len());
         let line = Line::from(format!(" {name}{}{keys} ", " ".repeat(pad)));
         lines.push(if i == s.selected {
-            line.style(Style::new().bg(ACCENT))
+            line.style(theme::selected(app.config.accent_color()))
         } else {
             line
         });

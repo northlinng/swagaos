@@ -1,6 +1,9 @@
 mod app;
+mod apps;
+mod config;
+mod fsops;
 mod sys;
-mod term;
+mod theme;
 mod ui;
 mod wm;
 
@@ -32,15 +35,20 @@ fn main() -> Result<()> {
 
 fn run(terminal: &mut DefaultTerminal) -> Result<()> {
     let size = terminal.size()?;
-    let mut app = app::App::new(Rect::new(0, 0, size.width, size.height));
-    app.run(app::Action::NewTerminal);
+    let screen = Rect::new(0, 0, size.width, size.height);
+    let mut app = app::App::new(screen, config::config_dir());
+    app.run(app::Action::Terminal);
     while !app.quit {
         app.tick();
         terminal.draw(|f| ui::draw(f, &mut app))?;
         if event::poll(Duration::from_millis(30))? {
-            app.handle(event::read()?);
-            while event::poll(Duration::ZERO)? {
-                app.handle(event::read()?);
+            loop {
+                let size = terminal.size()?;
+                let screen = Rect::new(0, 0, size.width, size.height);
+                app.handle(event::read()?, screen);
+                if app.quit || !event::poll(Duration::ZERO)? {
+                    break;
+                }
             }
         }
     }

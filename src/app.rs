@@ -1,32 +1,34 @@
-//! Состояние рабочего стола и обработка ввода.
+//! Состояние рабочего стола и маршрутизация ввода.
+
+use std::any::Any;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect};
 
+use crate::apps::files::Files;
+use crate::apps::git::Git;
+use crate::apps::monitor::Monitor;
+use crate::apps::notes::Notes;
+use crate::apps::settings::Settings;
+use crate::apps::terminal::Term;
+use crate::apps::{Applet, Ctx, Request};
+use crate::config::{self, Config};
 use crate::sys::Stats;
-use crate::term::Term;
+use crate::theme::WALLPAPERS;
 use crate::wm::{self, Snap, WORKSPACES, Wm};
-
-pub enum Content {
-    Terminal(Box<Term>),
-    Monitor,
-}
-
-impl Content {
-    pub fn title(&self) -> &'static str {
-        match self {
-            Content::Terminal(_) => "Терминал",
-            Content::Monitor => "Монитор",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    NewTerminal,
-    OpenMonitor,
+    Terminal,
+    Files,
+    Git,
+    Notes,
+    Monitor,
+    Settings,
     Close,
     Minimize,
     Fullscreen,
@@ -40,8 +42,12 @@ pub enum Action {
 }
 
 pub const COMMANDS: &[(Action, &str, &str)] = &[
-    (Action::NewTerminal, "Новый терминал", "Alt+T"),
-    (Action::OpenMonitor, "Монитор системы", "Alt+M"),
+    (Action::Terminal, "Новый терминал", "Alt+T"),
+    (Action::Files, "Файлы", "Alt+F"),
+    (Action::Git, "Git", "Alt+I"),
+    (Action::Notes, "Заметки", "Alt+N"),
+    (Action::Monitor, "Монитор системы", "Alt+M"),
+    (Action::Settings, "Настройки", "Alt+,"),
     (Action::Close, "Закрыть окно", "Alt+W"),
     (Action::Minimize, "Свернуть окно", "Alt+D"),
     (Action::Fullscreen, "Полный экран", "Alt+Z"),
@@ -63,8 +69,17 @@ pub enum Hit {
 
 #[derive(Clone, Copy)]
 enum Drag {
-    Move { id: u64, dx: u16, dy: u16 },
-    Resize { id: u64 },
+    Move {
+        id: u64,
+        dx: u16,
+    },
+    Resize {
+        id: u64,
+    },
+    /// Кнопка зажата внутри программы, которая сама обрабатывает мышь.
+    Inside {
+        id: u64,
+    },
 }
 
 #[derive(Default)]
@@ -84,60 +99,130 @@ impl Spotlight {
 }
 
 pub struct App {
-    pub wm: Wm<Content>,
+    pub wm: Wm<Box<dyn Applet>>,
     pub stats: Stats,
+    pub config: Config,
+    pub config_dir: PathBuf,
     pub area: Rect,
     pub hits: Vec<(Rect, Hit)>,
     pub spotlight: Option<Spotlight>,
-    pub wallpaper: usize,
-    pub error: Option<String>,
+    pub notice: Option<(String, Instant)>,
     pub quit: bool,
+    cwd: PathBuf,
     drag: Option<Drag>,
 }
 
+/// Содержимое окна без рамки; в полном экране это весь экран.
+fn inner(rect: Rect) -> Rect {
+    Rect::new(
+        rect.x + 1,
+        rect.y + 1,
+        rect.width.saturating_sub(2),
+        rect.height.saturating_sub(2),
+    )
+}
+
+fn relative(at: Position, area: Rect) -> Position {
+    Position::new(at.x.saturating_sub(area.x), at.y.saturating_sub(area.y))
+}
+
 impl App {
-    pub fn new(screen: Rect) -> Self {
+    pub fn new(screen: Rect, config_dir: PathBuf) -> Self {
         Self {
             wm: Wm::new(),
             stats: Stats::default(),
+            config: Config::load(&config_dir),
+            config_dir,
             area: desktop_area(screen),
             hits: Vec::new(),
             spotlight: None,
-            wallpaper: 0,
-            error: None,
+            notice: None,
             quit: false,
+            cwd: std::env::current_dir().unwrap_or_else(|_| config::home_dir()),
             drag: None,
         }
     }
 
     pub fn tick(&mut self) {
         self.stats.refresh();
-        self.wm
-            .windows
-            .retain(|w| !matches!(&w.content, Content::Terminal(t) if t.exited()));
+        self.wm.windows.iter_mut().for_each(|w| w.content.tick());
+        self.wm.windows.retain(|w| !w.content.finished());
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.1.elapsed() > Duration::from_secs(5))
+        {
+            self.notice = None;
+        }
+    }
+
+    pub fn notify(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now()));
+    }
+
+    fn open(&mut self, applet: Box<dyn Applet>) {
+        self.wm.open(applet, self.area);
+    }
+
+    /// Открывает единственный экземпляр приложения или поднимает уже открытый.
+    fn open_single<A: Applet>(&mut self, make: impl FnOnce(&Self) -> A) {
+        let found = self.wm.windows.iter().find(|w| {
+            let any: &dyn Any = w.content.as_ref();
+            any.is::<A>()
+        });
+        match found.map(|w| w.id) {
+            Some(id) => self.wm.raise(id),
+            None => {
+                let applet = make(self);
+                self.open(Box::new(applet));
+            }
+        }
+    }
+
+    fn terminal(&mut self, dir: &Path, program: Option<(&str, &Path)>) {
+        match Term::spawn(dir, program) {
+            Ok(t) => self.open(Box::new(t)),
+            Err(e) => self.notify(format!("Не удалось запустить: {e}")),
+        }
+    }
+
+    fn handle_request(&mut self, request: Request) {
+        match request {
+            Request::None => {}
+            Request::Terminal(dir) => self.terminal(&dir, None),
+            Request::Edit(file) => {
+                let editor = editor();
+                let dir = file.parent().unwrap_or(&self.cwd).to_path_buf();
+                self.terminal(&dir, Some((&editor, &file)));
+            }
+            Request::SaveConfig => {
+                if let Err(e) = self.config.save(&self.config_dir) {
+                    self.notify(format!("Настройки не сохранены: {e}"));
+                }
+            }
+            Request::Notify(text) => self.notify(text),
+        }
     }
 
     pub fn run(&mut self, action: Action) {
         let area = self.area;
-        let focused = self.wm.focused_id();
         match action {
-            Action::NewTerminal => match Term::spawn() {
-                Ok(t) => self.wm.open(Content::Terminal(Box::new(t)), area),
-                Err(e) => self.error = Some(format!("Не удалось открыть терминал: {e}")),
-            },
-            Action::OpenMonitor => {
-                let existing = self
-                    .wm
-                    .windows
-                    .iter()
-                    .find(|w| matches!(w.content, Content::Monitor));
-                match existing.map(|w| w.id) {
-                    Some(id) => self.wm.raise(id),
-                    None => self.wm.open(Content::Monitor, area),
-                }
+            Action::Terminal => {
+                let dir = self.cwd.clone();
+                self.terminal(&dir, None);
             }
+            Action::Files => {
+                let files = Files::new(self.cwd.clone(), self.config.show_hidden);
+                self.open(Box::new(files));
+            }
+            Action::Git => self.open(Box::new(Git::open(&self.cwd))),
+            Action::Notes => {
+                self.open_single(|app| Notes::open(app.config_dir.join("notes.md")));
+            }
+            Action::Monitor => self.open_single(|_| Monitor::default()),
+            Action::Settings => self.open_single(|_| Settings::default()),
             Action::Close => {
-                if let Some(id) = focused {
+                if let Some(id) = self.wm.focused_id() {
                     self.wm.close(id);
                 }
             }
@@ -155,24 +240,22 @@ impl App {
             Action::SnapLeft => self.wm.snap(Snap::Left, area),
             Action::SnapRight => self.wm.snap(Snap::Right, area),
             Action::NextWindow => self.wm.cycle(),
-            Action::NextWallpaper => self.wallpaper += 1,
+            Action::NextWallpaper => {
+                self.config.wallpaper = (self.config.wallpaper + 1) % WALLPAPERS.len();
+                self.handle_request(Request::SaveConfig);
+            }
             Action::Spotlight => self.spotlight = Some(Spotlight::default()),
             Action::Quit => self.quit = true,
         }
     }
 
-    pub fn handle(&mut self, event: Event) {
+    pub fn handle(&mut self, event: Event, screen: Rect) {
         match event {
             Event::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
-            Event::Mouse(m) => self.mouse(m),
+            Event::Mouse(m) => self.mouse(m, screen),
             Event::Paste(text) => {
-                if let Some(t) = self.focused_term() {
-                    let bracketed = t.parser.lock().is_ok_and(|p| p.screen().bracketed_paste());
-                    if bracketed {
-                        t.send(format!("\x1b[200~{text}\x1b[201~").as_bytes());
-                    } else {
-                        t.send(text.as_bytes());
-                    }
+                if let Some(w) = self.wm.focused_mut() {
+                    w.content.paste(&text);
                 }
             }
             Event::Resize(w, h) => {
@@ -185,15 +268,8 @@ impl App {
         }
     }
 
-    fn focused_term(&mut self) -> Option<&mut Term> {
-        match &mut self.wm.focused_mut()?.content {
-            Content::Terminal(t) => Some(t),
-            Content::Monitor => None,
-        }
-    }
-
     fn key(&mut self, k: KeyEvent) {
-        self.error = None;
+        self.notice = None;
         if self.spotlight.is_some() {
             return self.spotlight_key(k);
         }
@@ -206,14 +282,16 @@ impl App {
         if k.modifiers.contains(KeyModifiers::ALT) && self.hotkey(k.code) {
             return;
         }
-        if let Some(t) = self.focused_term() {
-            let app_cursor = t
-                .parser
-                .lock()
-                .is_ok_and(|p| p.screen().application_cursor());
-            if let Some(bytes) = encode_key(k, app_cursor) {
-                t.send(&bytes);
-            }
+        let Some(id) = self.wm.focused_id() else {
+            return;
+        };
+        let mut ctx = Ctx {
+            config: &mut self.config,
+            stats: &self.stats,
+        };
+        if let Some(w) = self.wm.get_mut(id) {
+            let request = w.content.key(k, &mut ctx);
+            self.handle_request(request);
         }
     }
 
@@ -221,8 +299,12 @@ impl App {
     fn hotkey(&mut self, code: KeyCode) -> bool {
         let action = match code {
             KeyCode::Char(' ') => Action::Spotlight,
-            KeyCode::Char('t') => Action::NewTerminal,
-            KeyCode::Char('m') => Action::OpenMonitor,
+            KeyCode::Char('t') => Action::Terminal,
+            KeyCode::Char('f') => Action::Files,
+            KeyCode::Char('i') => Action::Git,
+            KeyCode::Char('n') => Action::Notes,
+            KeyCode::Char('m') => Action::Monitor,
+            KeyCode::Char(',') => Action::Settings,
             KeyCode::Char('w') => Action::Close,
             KeyCode::Char('d') => Action::Minimize,
             KeyCode::Char('z') => Action::Fullscreen,
@@ -277,34 +359,84 @@ impl App {
         }
     }
 
-    fn mouse(&mut self, m: MouseEvent) {
+    /// Отдаёт событие мыши приложению в окне `id`. true, если оно его забрало.
+    fn forward(&mut self, id: u64, event: MouseEvent, screen: Rect) -> bool {
+        let Some(w) = self.wm.get_mut(id) else {
+            return false;
+        };
+        let area = if w.fullscreen { screen } else { inner(w.rect) };
+        if area.is_empty() {
+            return false;
+        }
+        let x = event.column.clamp(area.x, area.right() - 1);
+        let y = event.row.clamp(area.y, area.bottom() - 1);
+        w.content
+            .raw_mouse(event, relative(Position::new(x, y), area))
+    }
+
+    /// Окно под курсором (в полном экране всегда активное).
+    fn window_at(&self, at: Position) -> Option<(u64, Rect, bool)> {
+        let focused = self.wm.focused_id();
+        self.wm
+            .windows
+            .iter()
+            .rev()
+            .filter(|w| self.wm.visible(w))
+            .find(|w| (w.fullscreen && Some(w.id) == focused) || w.rect.contains(at))
+            .map(|w| (w.id, w.rect, w.fullscreen))
+    }
+
+    fn mouse(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
         match m.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.click(at),
-            MouseEventKind::Drag(MouseButton::Left) => self.drag_to(at),
-            MouseEventKind::Up(_) => self.drag = None,
-            MouseEventKind::ScrollUp => self.scroll(3),
-            MouseEventKind::ScrollDown => self.scroll(-3),
+            MouseEventKind::Down(MouseButton::Left) => self.click(m, screen),
+            MouseEventKind::Drag(_) => match self.drag {
+                Some(Drag::Inside { id }) => {
+                    self.forward(id, m, screen);
+                }
+                _ => self.drag_to(at),
+            },
+            MouseEventKind::Up(_) => {
+                if let Some(Drag::Inside { id }) = self.drag.take() {
+                    self.forward(id, m, screen);
+                }
+            }
+            MouseEventKind::Down(_) => {
+                if let Some((id, rect, full)) = self.window_at(at)
+                    && (full || inner(rect).contains(at))
+                {
+                    self.wm.raise(id);
+                    if self.forward(id, m, screen) {
+                        self.drag = Some(Drag::Inside { id });
+                    }
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let delta = if m.kind == MouseEventKind::ScrollUp {
+                    3
+                } else {
+                    -3
+                };
+                // Колесо крутит окно под курсором, не меняя фокус.
+                if let Some((id, _, _)) = self.window_at(at)
+                    && !self.forward(id, m, screen)
+                    && let Some(w) = self.wm.get_mut(id)
+                {
+                    w.content.scroll(delta);
+                }
+            }
             _ => {}
         }
     }
 
-    fn scroll(&mut self, delta: isize) {
-        if let Some(t) = self.focused_term() {
-            t.scroll(delta);
-        }
-    }
-
-    fn click(&mut self, at: Position) {
-        self.error = None;
+    fn click(&mut self, m: MouseEvent, screen: Rect) {
+        let at = Position::new(m.column, m.row);
+        self.notice = None;
         if self.spotlight.take().is_some() {
             return;
         }
         let full = self.wm.focused_mut().is_some_and(|w| w.fullscreen);
-        if full {
-            return;
-        }
-        if let Some(&(_, hit)) = self.hits.iter().find(|(r, _)| r.contains(at)) {
+        if !full && let Some(&(_, hit)) = self.hits.iter().find(|(r, _)| r.contains(at)) {
             match hit {
                 Hit::Run(a) => self.run(a),
                 Hit::Workspace(ws) => self.wm.workspace = ws,
@@ -312,44 +444,48 @@ impl App {
             }
             return;
         }
-        let Some((id, r)) = self
-            .wm
-            .windows
-            .iter()
-            .rev()
-            .find(|w| self.wm.visible(w) && w.rect.contains(at))
-            .map(|w| (w.id, w.rect))
-        else {
+        let Some((id, r, full)) = self.window_at(at) else {
             return;
         };
         self.wm.raise(id);
-        if at.y == r.y {
+        if !full && at.y == r.y {
             // Три кнопки слева в заголовке: закрыть, свернуть, развернуть.
             match at.x - r.x {
                 2 => self.run(Action::Close),
                 4 => self.run(Action::Minimize),
                 6 => self.run(Action::Fullscreen),
-                _ => {
-                    self.drag = Some(Drag::Move {
-                        id,
-                        dx: at.x - r.x,
-                        dy: 0,
-                    })
-                }
+                dx => self.drag = Some(Drag::Move { id, dx }),
             }
-        } else if at.x + 2 >= r.right() && at.y + 1 == r.bottom() {
+        } else if !full && at.x + 2 >= r.right() && at.y + 1 == r.bottom() {
             self.drag = Some(Drag::Resize { id });
+        } else {
+            let area = if full { screen } else { inner(r) };
+            if !area.contains(at) {
+                return;
+            }
+            if self.forward(id, m, screen) {
+                self.drag = Some(Drag::Inside { id });
+                return;
+            }
+            let mut ctx = Ctx {
+                config: &mut self.config,
+                stats: &self.stats,
+            };
+            if let Some(w) = self.wm.get_mut(id) {
+                let request = w.content.click(relative(at, area), &mut ctx);
+                self.handle_request(request);
+            }
         }
     }
 
     fn drag_to(&mut self, at: Position) {
         let area = self.area;
         match self.drag {
-            Some(Drag::Move { id, dx, dy }) => {
+            Some(Drag::Move { id, dx }) => {
                 if let Some(w) = self.wm.get_mut(id) {
                     let moved = Rect {
                         x: at.x.saturating_sub(dx),
-                        y: at.y.saturating_sub(dy),
+                        y: at.y,
                         ..w.rect
                     };
                     w.rect = wm::clamp(moved, area);
@@ -359,10 +495,10 @@ impl App {
                 if let Some(w) = self.wm.get_mut(id) {
                     let width = (at.x + 1)
                         .saturating_sub(w.rect.x)
-                        .min(area.right() - w.rect.x);
+                        .min(area.right().saturating_sub(w.rect.x));
                     let height = (at.y + 1)
                         .saturating_sub(w.rect.y)
-                        .min(area.bottom() - w.rect.y);
+                        .min(area.bottom().saturating_sub(w.rect.y));
                     w.rect = wm::clamp(
                         Rect {
                             width,
@@ -373,9 +509,27 @@ impl App {
                     );
                 }
             }
-            None => {}
+            _ => {}
         }
     }
+}
+
+/// $VISUAL, затем $EDITOR, затем то, что есть в системе.
+fn editor() -> String {
+    ["VISUAL", "EDITOR"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| {
+            let found = |name: &str| {
+                std::env::var_os("PATH")
+                    .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+            };
+            ["micro", "nano", "vim"]
+                .into_iter()
+                .find(|n| found(n))
+                .unwrap_or("vi")
+                .to_string()
+        })
 }
 
 /// Всё между верхней панелью (1 строка) и доком (3 строки).
@@ -383,43 +537,39 @@ pub fn desktop_area(screen: Rect) -> Rect {
     Rect::new(0, 1, screen.width, screen.height.saturating_sub(4))
 }
 
-/// Переводит нажатие в байты, которые ждёт программа в терминале.
-pub fn encode_key(k: KeyEvent, app_cursor: bool) -> Option<Vec<u8>> {
-    let arrow = |c: char| {
-        let prefix = if app_cursor { "\x1bO" } else { "\x1b[" };
-        format!("{prefix}{c}").into_bytes()
-    };
-    let mut out = match k.code {
-        KeyCode::Char(c) if k.modifiers.contains(KeyModifiers::CONTROL) => match c {
-            'a'..='z' | 'A'..='Z' => vec![c.to_ascii_lowercase() as u8 - b'a' + 1],
-            ' ' => vec![0],
-            _ => return None,
-        },
-        KeyCode::Char(c) => c.to_string().into_bytes(),
-        KeyCode::Enter => vec![b'\r'],
-        KeyCode::Backspace => vec![0x7f],
-        KeyCode::Tab => vec![b'\t'],
-        KeyCode::BackTab => b"\x1b[Z".to_vec(),
-        KeyCode::Esc => vec![0x1b],
-        KeyCode::Up => arrow('A'),
-        KeyCode::Down => arrow('B'),
-        KeyCode::Right => arrow('C'),
-        KeyCode::Left => arrow('D'),
-        KeyCode::Home => arrow('H'),
-        KeyCode::End => arrow('F'),
-        KeyCode::Insert => b"\x1b[2~".to_vec(),
-        KeyCode::Delete => b"\x1b[3~".to_vec(),
-        KeyCode::PageUp => b"\x1b[5~".to_vec(),
-        KeyCode::PageDown => b"\x1b[6~".to_vec(),
-        KeyCode::F(n @ 1..=4) => vec![0x1b, b'O', b'P' + n - 1],
-        KeyCode::F(n @ 5..=12) => {
-            let code = [15, 17, 18, 19, 20, 21, 23, 24][usize::from(n - 5)];
-            format!("\x1b[{code}~").into_bytes()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    /// Все приложения открываются и рисуются на экранах разного размера без паники.
+    #[test]
+    fn every_app_draws_at_any_size() {
+        let dir = std::env::temp_dir().join(format!("swagaos-ui-{}", std::process::id()));
+        for (w, h) in [(120, 40), (40, 12), (10, 5), (2, 2)] {
+            let screen = Rect::new(0, 0, w, h);
+            let mut app = App::new(screen, dir.clone());
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            for &(action, _, _) in COMMANDS {
+                if matches!(action, Action::Quit | Action::Terminal) {
+                    continue;
+                }
+                app.run(action);
+                app.tick();
+                term.draw(|f| ui::draw(f, &mut app)).unwrap();
+            }
         }
-        _ => return None,
-    };
-    if k.modifiers.contains(KeyModifiers::ALT) {
-        out.insert(0, 0x1b);
+        let _ = std::fs::remove_dir_all(dir);
     }
-    Some(out)
+
+    #[test]
+    fn single_instance_apps_are_not_duplicated() {
+        let dir = std::env::temp_dir().join(format!("swagaos-one-{}", std::process::id()));
+        let mut app = App::new(Rect::new(0, 0, 100, 30), dir);
+        app.run(Action::Settings);
+        app.run(Action::Settings);
+        assert_eq!(app.wm.windows.len(), 1);
+    }
 }
