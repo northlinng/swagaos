@@ -25,7 +25,7 @@ No release yet? It builds from source (Rust 1.88+ and a C linker).
 
 ## PROOF, NOT PROMISES
 
-A real, unedited screen:
+A real screen, trimmed to fit:
 
 ```text
  ◆ TuffOS   1   2   3   4                                         ⇅ eth0  CPU   2%  RAM   4%  11:43
