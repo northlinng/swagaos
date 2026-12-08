@@ -10,6 +10,7 @@ mod session;
 mod sys;
 mod theme;
 mod ui;
+mod update;
 mod wallpaper;
 mod wm;
 
