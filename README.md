@@ -21,6 +21,7 @@ tuffos
 ```
 
 Still reading? Run it. The installer grabs the latest release binary and checks its SHA-256.
+Open **Update Center** inside TuffOS any time to update without leaving the desktop.
 No release yet? It builds from source (Rust 1.88+ and a C linker).
 
 ## PROOF, NOT PROMISES

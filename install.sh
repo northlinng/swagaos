@@ -19,10 +19,14 @@ from_release() {
         exit 1
     }
     # Внутри `a || b` оболочка не прерывается по ошибке сама, поэтому проверяем явно.
+    target=$(command -v tuffos 2>/dev/null || true)
+    [ -n "$target" ] || target="$HOME/.local/bin/tuffos"
+    target=$(readlink -f "$target" 2>/dev/null || printf '%s' "$target")
+    mkdir -p "$(dirname "$target")"
     tar -xzf "$tmp/$name" -C "$tmp" tuffos &&
-        mkdir -p "$HOME/.local/bin" &&
-        install -m 755 "$tmp/tuffos" "$HOME/.local/bin/tuffos" || exit 1
-    echo "Установлено в ~/.local/bin/tuffos"
+        install -m 755 "$tmp/tuffos" "$target.new" &&
+        mv -f "$target.new" "$target" || exit 1
+    echo "Installed to $target"
 }
 
 from_source() {
