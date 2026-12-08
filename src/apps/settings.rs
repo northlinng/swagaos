@@ -2,12 +2,14 @@
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::Style;
+use ratatui::widgets::Paragraph;
 use ratatui::text::Line;
 
 use super::{Applet, Ctx, Request, draw_list, step};
 use crate::config::{Config, EDITORS};
-use crate::theme::{ACCENTS, THEMES};
+use crate::theme::{ACCENTS, DIM, PANEL, THEMES};
 
 const ROWS: usize = 7;
 
@@ -62,12 +64,27 @@ impl Applet for Settings {
             ("Скрытые файлы", yes(c.show_hidden)),
             ("Восстанавливать окна", yes(c.restore)),
         ];
+        let [header, list, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ]).areas(area);
+        let accent = c.accent_color();
+        f.render_widget(
+            Paragraph::new("  ПЕРСОНАЛИЗАЦИЯ  ·  Выбери параметр и измени его стрелками")
+                .style(Style::new().bg(PANEL).fg(accent)),
+            header,
+        );
         let lines = rows
             .iter()
-            .map(|(name, value)| Line::from(format!(" {name:<22} ‹ {value} ›")))
+            .map(|(name, value)| Line::from(format!("  {name:<22} ‹ {value} ›")))
             .collect();
-        let accent = c.accent_color();
-        self.offset = draw_list(f, area, lines, self.selected, self.offset, accent);
+        self.offset = draw_list(f, list, lines, self.selected, self.offset, accent);
+        f.render_widget(
+            Paragraph::new("  ↑↓ выбрать   ←→ изменить   клик изменить   колесо прокрутить")
+                .style(Style::new().bg(PANEL).fg(DIM)),
+            footer,
+        );
     }
 
     fn key(&mut self, key: KeyEvent, ctx: &mut Ctx) -> Request {
@@ -89,12 +106,16 @@ impl Applet for Settings {
     }
 
     fn click(&mut self, at: Position, ctx: &mut Ctx) -> Request {
-        let row = self.offset + usize::from(at.y);
-        if row >= ROWS {
+        let row = self.offset + usize::from(at.y.saturating_sub(1));
+        if at.y == 0 || row >= ROWS {
             return Request::None;
         }
         self.selected = row;
         change(ctx.config, ctx.wallpapers, row, 1);
         Request::SaveConfig
+    }
+
+    fn scroll(&mut self, delta: isize) {
+        self.selected = step(self.selected, -delta, ROWS);
     }
 }

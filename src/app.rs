@@ -712,6 +712,20 @@ impl App {
 
     fn mouse(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
+        if let Some(picker) = &mut self.picker {
+            let count = picker.matches().len();
+            match m.kind {
+                MouseEventKind::ScrollUp => {
+                    picker.selected = picker.selected.saturating_sub(3);
+                    return;
+                }
+                MouseEventKind::ScrollDown => {
+                    picker.selected = (picker.selected + 3).min(count.saturating_sub(1));
+                    return;
+                }
+                _ => {}
+            }
+        }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click(m, screen),
             MouseEventKind::Drag(_) => match self.drag {
@@ -755,7 +769,39 @@ impl App {
 
     fn click(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
-        if self.picker.take().is_some() {
+        if self.picker.is_some() {
+            let picked = self.picker.as_ref().and_then(|picker| {
+                let found = picker.matches();
+                let width = 60.min(screen.width);
+                let height = (found.len() as u16 + 4).clamp(5, 24).min(screen.height);
+                let rect = Rect::new(
+                    (screen.width - width) / 2,
+                    (screen.height - height) / 3,
+                    width,
+                    height,
+                );
+                if !rect.contains(at) {
+                    return None;
+                }
+                let rows = usize::from(height.saturating_sub(4));
+                let top = picker.selected.saturating_add(1).saturating_sub(rows);
+                let row = usize::from(at.y.saturating_sub(rect.y.saturating_add(3))) + top;
+                found.get(row).map(|item| item.pick.clone())
+            });
+            if let Some(pick) = picked {
+                self.picker = None;
+                self.choose(pick);
+            } else if self.picker.as_ref().is_some_and(|_| {
+                let width = 60.min(screen.width);
+                let height = (self.picker.as_ref().unwrap().matches().len() as u16 + 4)
+                    .clamp(5, 24).min(screen.height);
+                Rect::new((screen.width - width) / 2, (screen.height - height) / 3, width, height)
+                    .contains(at)
+            }) {
+                // Clicked the picker frame or its search field; keep it open.
+            } else {
+                self.picker = None;
+            }
             return;
         }
         let full = self.wm.focused_mut().is_some_and(|w| w.fullscreen);
