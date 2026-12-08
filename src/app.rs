@@ -234,6 +234,7 @@ impl App {
                 "monitor" => self.run(Action::Monitor),
                 "settings" => self.run(Action::Settings),
                 "update" => self.run(Action::Update),
+                "update" => self.run(Action::Update),
                 "store" => self.run(Action::Store),
                 _ => {}
             }
