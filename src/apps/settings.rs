@@ -106,9 +106,6 @@ impl Applet for Settings {
     }
 
     fn click(&mut self, at: Position, ctx: &mut Ctx) -> Request {
-        if at.y == 0 || at.y + 1 >= 1 {
-            // Header and footer are excluded by the valid row check below.
-        }
         let row = self.offset + usize::from(at.y.saturating_sub(1));
         if at.y == 0 || row >= ROWS {
             return Request::None;
