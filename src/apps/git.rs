@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{Applet, Ctx, Request, draw_list, step};
@@ -268,10 +268,21 @@ impl Applet for Git {
         ])
         .areas(area);
         let bar = Style::new().bg(PANEL);
-        f.render_widget(
-            Paragraph::new(format!(" ⎇ {}", self.branch)).style(bar),
-            head,
-        );
+        let tabs = [
+            ("Изменения", View::Changes),
+            ("История", View::Log),
+            ("Ветки", View::Branches),
+        ];
+        let mut header = vec![Span::styled(format!(" ⎇ {}   ", self.branch), bar.fg(DIM))];
+        for (label, view) in tabs {
+            let style = if self.view == view {
+                Style::new().fg(ctx.config.accent_color()).bg(PANEL).bold()
+            } else {
+                bar.fg(DIM)
+            };
+            header.push(Span::styled(format!(" {label} "), style));
+        }
+        f.render_widget(Paragraph::new(Line::from(header)).style(bar), head);
 
         let lines: Vec<Line> = if self.view == View::Changes {
             self.changes
@@ -386,7 +397,27 @@ impl Applet for Git {
     }
 
     fn click(&mut self, at: Position, _ctx: &mut Ctx) -> Request {
-        if self.commit.is_none() && at.y >= 1 {
+        if self.commit.is_some() {
+            return Request::None;
+        }
+        if at.y == 0 {
+            let prefix = format!(" ⎇ {}   ", self.branch).chars().count() as u16;
+            let x = at.x.saturating_sub(prefix);
+            let next = if x < 13 {
+                Some(View::Changes)
+            } else if x < 24 {
+                Some(View::Log)
+            } else if x < 32 {
+                Some(View::Branches)
+            } else {
+                None
+            };
+            if let Some(view) = next {
+                if self.view != view {
+                    self.show(view);
+                }
+            }
+        } else {
             let row = self.offset + usize::from(at.y - 1);
             if row == self.selected && at.x < 5 && self.view == View::Changes {
                 self.toggle();
