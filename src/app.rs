@@ -712,6 +712,20 @@ impl App {
 
     fn mouse(&mut self, m: MouseEvent, screen: Rect) {
         let at = Position::new(m.column, m.row);
+        if let Some(picker) = &mut self.picker {
+            let count = picker.matches().len();
+            match m.kind {
+                MouseEventKind::ScrollUp => {
+                    picker.selected = picker.selected.saturating_sub(3);
+                    return;
+                }
+                MouseEventKind::ScrollDown => {
+                    picker.selected = (picker.selected + 3).min(count.saturating_sub(1));
+                    return;
+                }
+                _ => {}
+            }
+        }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click(m, screen),
             MouseEventKind::Drag(_) => match self.drag {
