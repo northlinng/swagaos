@@ -8,7 +8,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 use super::{Applet, Ctx, Request};
-use crate::theme::{ACCENTS, DIM, PANEL};
+use crate::theme::{DIM, PANEL};
 
 #[derive(Default)]
 pub struct Update;
@@ -29,7 +29,7 @@ impl Applet for Update {
             Constraint::Length(2),
         ])
         .areas(area);
-        let accent = ACCENTS[ctx.config.accent % ACCENTS.len()].1;
+        let accent = ctx.config.accent_color();
         f.render_widget(
             Paragraph::new("  TUFFOS UPDATE CENTER")
                 .style(Style::new().bg(PANEL).fg(accent)),
@@ -69,7 +69,7 @@ impl Applet for Update {
     }
 
     fn click(&mut self, at: Position, _ctx: &mut Ctx) -> Request {
-        if at.y >= 1 {
+        if at.y >= 8 {
             return Request::Run {
                 title: "Update TuffOS".into(),
                 script: "curl -fsSL https://raw.githubusercontent.com/northlinng/tuffos/main/update.sh | sh".into(),
