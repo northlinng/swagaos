@@ -97,4 +97,8 @@ impl Applet for Settings {
         change(ctx.config, ctx.wallpapers, row, 1);
         Request::SaveConfig
     }
+
+    fn scroll(&mut self, delta: isize) {
+        self.selected = step(self.selected, -delta, ROWS);
+    }
 }
