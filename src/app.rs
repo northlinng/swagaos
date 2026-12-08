@@ -15,6 +15,7 @@ use crate::apps::monitor::Monitor;
 use crate::apps::notes::Notes;
 use crate::apps::settings::Settings;
 use crate::apps::store::Store;
+use crate::apps::update::Update;
 use crate::apps::tabs::Tabs;
 use crate::apps::terminal::Program;
 use crate::apps::{Applet, Ctx, Request};
@@ -35,6 +36,7 @@ pub enum Action {
     Notes,
     Monitor,
     Settings,
+    Update,
     Store,
     Apps,
     Clipboard,
@@ -59,6 +61,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Notes, "Заметки", "Alt+N"),
     (Action::Monitor, "Монитор системы", "Alt+M"),
     (Action::Settings, "Настройки", "Alt+,"),
+    (Action::Update, "Обновление TuffOS", "Alt+U"),
     (Action::Store, "Стор", "Alt+S"),
     (Action::Apps, "Все приложения", "Alt+P"),
     (Action::Clipboard, "История буфера", "Alt+V"),
@@ -76,7 +79,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
 ];
 
 /// Встроенные приложения: ключ для дока, подпись и действие.
-pub const BUILTIN: [(&str, &str, Action); 7] = [
+pub const BUILTIN: [(&str, &str, Action); 8] = [
     ("terminal", ">_ Терминал", Action::Terminal),
     ("files", "▸ Файлы", Action::Files),
     ("git", "⎇ Git", Action::Git),
@@ -84,6 +87,7 @@ pub const BUILTIN: [(&str, &str, Action); 7] = [
     ("notes", "✎ Заметки", Action::Notes),
     ("monitor", "▤ Монитор", Action::Monitor),
     ("settings", "⚙ Настройки", Action::Settings),
+    ("update", "↻ Обновить", Action::Update),
 ];
 
 /// Кликабельная область панели или дока.
@@ -229,6 +233,7 @@ impl App {
                 "notes" => self.run(Action::Notes),
                 "monitor" => self.run(Action::Monitor),
                 "settings" => self.run(Action::Settings),
+                "update" => self.run(Action::Update),
                 "store" => self.run(Action::Store),
                 _ => {}
             }
@@ -368,6 +373,7 @@ impl App {
             }
             Action::Monitor => self.open_single(|_| Monitor::default()),
             Action::Settings => self.open_single(|_| Settings::default()),
+            Action::Update => self.open_single(|_| Update::default()),
             Action::Close => {
                 if let Some(id) = self.wm.focused_id() {
                     self.wm.close(id);
