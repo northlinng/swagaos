@@ -11,7 +11,9 @@ use super::{Applet, Ctx, Request};
 use crate::theme::{DIM, PANEL};
 
 #[derive(Default)]
-pub struct Update;
+pub struct Update {
+    button_y: u16,
+}
 
 impl Applet for Update {
     fn title(&self) -> String {
@@ -29,6 +31,7 @@ impl Applet for Update {
             Constraint::Length(2),
         ])
         .areas(area);
+        self.button_y = footer.y;
         let accent = ctx.config.accent_color();
         f.render_widget(
             Paragraph::new("  TUFFOS UPDATE CENTER")
@@ -69,7 +72,7 @@ impl Applet for Update {
     }
 
     fn click(&mut self, at: Position, _ctx: &mut Ctx) -> Request {
-        if at.y >= 8 {
+        if at.y >= self.button_y {
             return Request::Run {
                 title: "Update TuffOS".into(),
                 script: "curl -fsSL https://raw.githubusercontent.com/northlinng/tuffos/main/update.sh | sh".into(),
