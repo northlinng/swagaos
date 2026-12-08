@@ -29,7 +29,7 @@ else
         exit 1
     fi
     echo "No release build found. Building the latest source with Cargo..."
-    cargo install --locked --force --git "$repo"
+    cargo install --locked --force --git "$repo" --root "$(dirname "$(dirname "$target")")"
     echo "TuffOS updated successfully."
     echo "Restart TuffOS to use the new version."
 fi
