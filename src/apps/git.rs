@@ -407,13 +407,10 @@ impl Applet for Git {
             MouseEventKind::ScrollDown => -3,
             _ => return false,
         };
-        let list_height = if self.view == View::Branches {
-            at.y.saturating_sub(1) as usize
-        } else {
-            // The diff pane starts after the branch header and the list.
-            1 + self.len().min(usize::from(u16::MAX) / 3).max(1)
-        };
-        if usize::from(at.y) < list_height {
+        // Ветки занимают всю область; в остальных режимах список находится
+        // сразу под заголовком, а diff — ниже него.
+        let in_list = self.view == View::Branches || usize::from(at.y) <= self.len();
+        if in_list {
             self.selected = step(self.selected, delta, self.len());
         } else {
             self.diff_top = step(self.diff_top, -delta, self.diff.len());
