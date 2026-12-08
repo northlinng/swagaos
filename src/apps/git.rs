@@ -6,7 +6,7 @@ use std::process::Command;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -276,7 +276,7 @@ impl Applet for Git {
         let mut header = vec![Span::styled(format!(" ⎇ {}   ", self.branch), bar.fg(DIM))];
         for (label, view) in tabs {
             let style = if self.view == view {
-                Style::new().fg(ctx.config.accent_color()).bg(PANEL).bold()
+                Style::new().fg(ctx.config.accent_color()).bg(PANEL).add_modifier(Modifier::BOLD)
             } else {
                 bar.fg(DIM)
             };
