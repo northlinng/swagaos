@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::Line;
@@ -398,7 +398,27 @@ impl Applet for Git {
     }
 
     fn scroll(&mut self, delta: isize) {
-        self.diff_top = step(self.diff_top, -delta, self.diff.len());
+        self.selected = step(self.selected, -delta, self.len());
+    }
+
+    fn raw_mouse(&mut self, event: MouseEvent, at: Position) -> bool {
+        let delta = match event.kind {
+            MouseEventKind::ScrollUp => 3,
+            MouseEventKind::ScrollDown => -3,
+            _ => return false,
+        };
+        let list_height = if self.view == View::Branches {
+            at.y.saturating_sub(1) as usize
+        } else {
+            // The diff pane starts after the branch header and the list.
+            1 + self.len().min(usize::from(u16::MAX) / 3).max(1)
+        };
+        if usize::from(at.y) < list_height {
+            self.selected = step(self.selected, delta, self.len());
+        } else {
+            self.diff_top = step(self.diff_top, -delta, self.diff.len());
+        }
+        true
     }
 
     fn paste(&mut self, text: &str) {
