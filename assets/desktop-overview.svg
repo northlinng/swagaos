@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440" role="img" aria-labelledby="title desc">
+<title id="title">TuffOS desktop — built for the terminal</title>
+<desc id="desc">A hard-edged monochrome desktop mockup with terminal, Git and system monitor windows.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#111315"/><stop offset=".55" stop-color="#050607"/><stop offset="1" stop-color="#292d30"/></linearGradient>
+ <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#f4f5f4"/><stop offset=".5" stop-color="#969c9f"/><stop offset="1" stop-color="#555b5f"/></linearGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#fff" stroke-opacity=".05"/></pattern>
+ <filter id="shadow"><feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#000" flood-opacity=".75"/></filter>
+</defs>
+<rect width="1100" height="440" rx="8" fill="url(#bg)"/><rect width="1100" height="440" rx="8" fill="url(#grid)"/>
+<path d="M0 360L1100 195V440H0Z" fill="#fff" opacity=".035"/><path d="M0 393L1100 228" stroke="#bfc3c4" stroke-width="2" opacity=".6"/>
+<path d="M20 20H1080V420H20Z" fill="none" stroke="#fff" stroke-opacity=".13"/>
+<g filter="url(#shadow)">
+ <rect x="58" y="54" width="620" height="298" rx="4" fill="#070809" stroke="#9da3a6" stroke-width="2"/>
+ <rect x="58" y="54" width="620" height="38" fill="#363b3e"/>
+ <path d="M58 92H678" stroke="#e4e6e5" stroke-opacity=".55"/>
+ <circle cx="80" cy="73" r="5" fill="#e1e3e2"/><circle cx="99" cy="73" r="5" fill="#92989b"/><circle cx="118" cy="73" r="5" fill="#555b5f"/>
+ <text x="145" y="78" fill="#f1f2f1" font-family="Arial" font-size="13" font-weight="800" letter-spacing="1">TERMINAL / PRODUCTION</text>
+ <g font-family="monospace" font-size="17">
+  <text x="88" y="146" fill="#f1f2f1">$ cargo run --release</text>
+  <text x="88" y="184" fill="#c4c8c9">Compiling tuffos v0.7.0</text>
+  <text x="88" y="222" fill="#fff">Finished release profile</text>
+  <text x="88" y="260" fill="#c4c8c9">Launching desktop session...</text>
+  <text x="88" y="300" fill="#f1f2f1">root@node:~ <tspan fill="#fff">█</tspan></text>
+ </g>
+</g>
+<g filter="url(#shadow)">
+ <rect x="570" y="139" width="465" height="220" rx="4" fill="#111416" stroke="#d0d3d3" stroke-width="2"/>
+ <rect x="570" y="139" width="465" height="37" fill="#34393c"/>
+ <text x="594" y="163" fill="#f3f4f3" font-family="Arial" font-size="13" font-weight="800" letter-spacing="1">SYSTEM MONITOR / LIVE</text>
+ <g font-family="Arial" fill="#c7cbcc" font-size="12" font-weight="700"><text x="600" y="213">CPU</text><text x="600" y="257">MEMORY</text><text x="600" y="301">NETWORK</text></g>
+ <g fill="#34393c"><rect x="690" y="198" width="300" height="12"/><rect x="690" y="242" width="300" height="12"/><rect x="690" y="286" width="300" height="12"/></g>
+ <g fill="url(#metal)"><rect x="690" y="198" width="94" height="12"/><rect x="690" y="242" width="158" height="12"/><rect x="690" y="286" width="222" height="12"/></g>
+ <g stroke="#fff" stroke-opacity=".2"><path d="M690 224H990M690 268H990M690 312H990"/></g>
+</g>
+<rect x="300" y="386" width="500" height="34" rx="3" fill="#202427" stroke="#b8bdbe"/>
+<text x="550" y="408" text-anchor="middle" fill="#f1f2f1" font-family="Arial" font-size="13" font-weight="900" letter-spacing="3">WINDOWS / WORKSPACES / DOCK</text>
+<path d="M20 375H180L164 408H20Z" fill="url(#metal)"/>
+<text x="95" y="397" text-anchor="middle" fill="#111416" font-family="Arial" font-size="11" font-weight="900" letter-spacing="2">TUFF / 001</text>
+<path d="M920 24H1080V34H920Z" fill="#bfc3c4"/><path d="M950 40H1080V45H950Z" fill="#676d70"/>
+</svg>

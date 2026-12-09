@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+<title id="title">TUFFOS — no softness, no compromises</title>
+<desc id="desc">A brutal monochrome industrial banner with heavy typography, steel textures, hard diagonal cuts and a command terminal.</desc>
+<defs>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#17191c"/><stop offset=".48" stop-color="#090a0b"/><stop offset="1" stop-color="#202327"/></linearGradient>
+ <linearGradient id="steel" x2="0" y2="1"><stop stop-color="#f4f4f1"/><stop offset=".38" stop-color="#aeb2b4"/><stop offset=".72" stop-color="#62676b"/><stop offset="1" stop-color="#e1e3e2"/></linearGradient>
+ <linearGradient id="edge" x2="1" y2="0"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#fff" stroke-opacity=".055"/></pattern>
+ <pattern id="noise" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".65" fill="#fff" opacity=".16"/><circle cx="7" cy="6" r=".45" fill="#fff" opacity=".1"/></pattern>
+ <pattern id="hazard" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="20" fill="#d9dcda"/><rect x="10" width="10" height="20" fill="#25282b"/></pattern>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="13"/></filter>
+</defs>
+<rect width="1200" height="360" rx="8" fill="url(#bg)"/>
+<rect width="1200" height="360" rx="8" fill="url(#grid)"/>
+<path d="M0 0H690L520 360H0Z" fill="#fff" opacity=".025"/>
+<path d="M690 -20H780L600 380H510Z" fill="#fff" opacity=".06"/>
+<path d="M0 316L610 230 600 252 0 344Z" fill="#d7d9d8"/>
+<path d="M0 344L590 260 584 272 0 360Z" fill="#777d80"/>
+<path d="M710 -30L1200 -30V360H1010Z" fill="#fff" opacity=".035"/>
+<g opacity=".45" stroke="#c8cbca" stroke-width="1"><path d="M50 42H510M50 51H390M50 60H455"/><path d="M850 40h280M880 49h250"/></g>
+<circle cx="965" cy="180" r="155" fill="#fff" opacity=".08" filter="url(#shadow)"/>
+<g transform="translate(785 78) skewX(-7)">
+ <rect width="340" height="208" rx="3" fill="#050607" stroke="#aeb3b5" stroke-width="2"/>
+ <rect width="340" height="34" fill="#353a3e"/>
+ <path d="M0 34H340" stroke="#e4e6e5" stroke-opacity=".5"/>
+ <circle cx="18" cy="17" r="4" fill="#d9dcda"/><circle cx="34" cy="17" r="4" fill="#858b8e"/><circle cx="50" cy="17" r="4" fill="#555b5f"/>
+ <text x="70" y="21" font-family="monospace" font-size="11" fill="#f2f3f2" letter-spacing="2">TUFFOS / ROOT SESSION</text>
+ <g font-family="monospace" font-size="14">
+  <text x="20" y="73" fill="#f1f2f1">$ tuffos --force</text>
+  <text x="20" y="104" fill="#c6c9c8">[ OK ] system online</text>
+  <text x="20" y="135" fill="#c6c9c8">[ OK ] desktop mounted</text>
+  <text x="20" y="166" fill="#c6c9c8">[ OK ] ssh link secured</text>
+  <text x="20" y="195" fill="#fff">root@machine:~ <tspan fill="#fff">█</tspan></text>
+ </g>
+</g>
+<text x="60" y="158" fill="url(#steel)" font-family="Epilogue,Arial,sans-serif" font-size="112" font-weight="900" letter-spacing="-8">TUFFOS</text>
+<path d="M65 177H635" stroke="#e4e6e5" stroke-width="5"/>
+<path d="M65 185H430" stroke="#747a7d" stroke-width="2"/>
+<text x="68" y="224" fill="#f3f4f3" font-family="Epilogue,Arial,sans-serif" font-size="23" font-weight="900" letter-spacing="3">NO SOFT EDGES. NO COMPROMISES.</text>
+<text x="70" y="259" fill="#aeb3b5" font-family="Epilogue,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="3">A FULL DESKTOP. INSIDE YOUR TERMINAL.</text>
+<g transform="translate(70 286)">
+ <rect width="138" height="31" rx="2" fill="#d9dcda"/>
+ <text x="69" y="21" text-anchor="middle" fill="#101214" font-family="Arial,sans-serif" font-size="12" font-weight="900" letter-spacing="2">RUST / SSH</text>
+ <path d="M154 0H270L254 31H138Z" fill="#777d80"/>
+ <text x="204" y="21" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="11" font-weight="900" letter-spacing="2">BUILT TO ENDURE</text>
+</g>
+<path d="M1110 0H1200V90Z" fill="url(#hazard)" opacity=".8"/>
+<rect width="1200" height="360" rx="8" fill="url(#noise)" opacity=".28"/>
+<rect x="10" y="10" width="1180" height="340" rx="4" fill="none" stroke="#fff" stroke-opacity=".16"/>
+</svg>
