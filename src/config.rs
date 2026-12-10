@@ -21,6 +21,8 @@ pub struct Config {
     pub show_hidden: bool,
     pub editor: usize,
     pub restore: bool,
+    /// Большие часы и дата на рабочем столе.
+    pub widget: bool,
     /// Что закреплено в доке: ключи приложений или имена своих программ.
     pub dock: Vec<String>,
     /// Свои программы: имя и команда.
@@ -37,6 +39,7 @@ impl Default for Config {
             show_hidden: false,
             editor: 0,
             restore: true,
+            widget: true,
             dock: DEFAULT_DOCK.split(',').map(str::to_string).collect(),
             custom: Vec::new(),
         }
@@ -67,6 +70,7 @@ impl Config {
                 "clock_24h" => c.clock_24h = value != "false",
                 "show_hidden" => c.show_hidden = value == "true",
                 "restore" => c.restore = value != "false",
+                "widget" => c.widget = value != "false",
                 "dock" => {
                     c.dock = value
                         .split(',')
@@ -87,7 +91,7 @@ impl Config {
 
     pub fn serialize(&self) -> String {
         let mut s = format!(
-            "wallpaper={}\ntheme={}\naccent={}\nclock_24h={}\nshow_hidden={}\neditor={}\nrestore={}\ndock={}\n",
+            "wallpaper={}\ntheme={}\naccent={}\nclock_24h={}\nshow_hidden={}\neditor={}\nrestore={}\nwidget={}\ndock={}\n",
             self.wallpaper,
             self.theme,
             self.accent,
@@ -95,6 +99,7 @@ impl Config {
             self.show_hidden,
             self.editor,
             self.restore,
+            self.widget,
             self.dock.join(",")
         );
         for (name, cmd) in &self.custom {

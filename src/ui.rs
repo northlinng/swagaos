@@ -1,8 +1,9 @@
 //! Отрисовка рабочего стола: обои, окна, верхняя панель, док, Spotlight.
 
+use chrono::Datelike;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
@@ -37,6 +38,9 @@ pub fn draw(f: &mut Frame, app: &mut App, paper: &mut Wallpaper) {
         w.content.draw(f, screen, true, &mut ctx);
     } else {
         paper.paint(f.buffer_mut(), screen, &ctx.config.wallpaper, &paper_dir);
+        if ctx.config.widget {
+            desktop_clock(f, screen, accent, ctx.config.clock_24h);
+        }
         let ws = app.wm.workspace;
         for w in &mut app.wm.windows {
             if w.workspace != ws || w.minimized {
@@ -80,6 +84,72 @@ pub fn draw(f: &mut Frame, app: &mut App, paper: &mut Wallpaper) {
             cell.bg = theme::remap(cell.bg, theme);
         }
     }
+}
+
+const DIGITS: [[&str; 5]; 11] = [
+    ["███", "█ █", "█ █", "█ █", "███"],
+    ["  █", "  █", "  █", "  █", "  █"],
+    ["███", "  █", "███", "█  ", "███"],
+    ["███", "  █", "███", "  █", "███"],
+    ["█ █", "█ █", "███", "  █", "  █"],
+    ["███", "█  ", "███", "  █", "███"],
+    ["███", "█  ", "███", "█ █", "███"],
+    ["███", "  █", "  █", "  █", "  █"],
+    ["███", "█ █", "███", "█ █", "███"],
+    ["███", "█ █", "███", "  █", "███"],
+    [" ", "█", " ", "█", " "],
+];
+
+/// Крупные часы и дата в углу обоев. Окна рисуются поверх.
+fn desktop_clock(f: &mut Frame, screen: Rect, accent: Color, h24: bool) {
+    let now = chrono::Local::now();
+    let text = now.format(if h24 { "%H:%M" } else { "%I:%M" }).to_string();
+    let width: u16 = text.chars().map(|c| if c == ':' { 2 } else { 4 }).sum();
+    if screen.width < width + 6 || screen.height < 14 {
+        return;
+    }
+    let x0 = screen.right() - width - 3;
+    let mut x = x0;
+    for c in text.chars() {
+        let glyph = &DIGITS[c.to_digit(10).map_or(10, |d| d as usize)];
+        for (row, line) in glyph.iter().enumerate() {
+            let rect = Rect::new(x, screen.y + 2 + row as u16, line.chars().count() as u16, 1);
+            f.render_widget(Paragraph::new(*line).style(Style::new().fg(accent)), rect);
+        }
+        x += if c == ':' { 2 } else { 4 };
+    }
+    let months = [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря",
+    ];
+    let days = [
+        "понедельник",
+        "вторник",
+        "среда",
+        "четверг",
+        "пятница",
+        "суббота",
+        "воскресенье",
+    ];
+    let date = format!(
+        "{}, {} {}",
+        days[now.weekday().num_days_from_monday() as usize],
+        now.day(),
+        months[now.month0() as usize]
+    );
+    let dw = Line::from(date.as_str()).width() as u16;
+    let rect = Rect::new(screen.right().saturating_sub(dw + 3), screen.y + 8, dw, 1);
+    f.render_widget(Paragraph::new(date).style(Style::new().fg(FG)), rect);
 }
 
 fn button(f: &mut Frame, app: &mut App, x: &mut u16, y: u16, label: &str, style: Style, hit: Hit) {

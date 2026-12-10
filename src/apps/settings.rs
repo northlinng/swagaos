@@ -11,7 +11,7 @@ use super::{Applet, Ctx, Request, draw_list, step};
 use crate::config::{Config, EDITORS};
 use crate::theme::{ACCENTS, DIM, PANEL, THEMES};
 
-const ROWS: usize = 7;
+const ROWS: usize = 8;
 
 #[derive(Default)]
 pub struct Settings {
@@ -39,7 +39,8 @@ fn change(config: &mut Config, wallpapers: &[String], row: usize, delta: isize) 
         3 => config.editor = rotate(config.editor, delta, EDITORS.len()),
         4 => config.clock_24h = !config.clock_24h,
         5 => config.show_hidden = !config.show_hidden,
-        _ => config.restore = !config.restore,
+        6 => config.restore = !config.restore,
+        _ => config.widget = !config.widget,
     }
 }
 
@@ -63,6 +64,7 @@ impl Applet for Settings {
             ("Часы 24 часа", yes(c.clock_24h)),
             ("Скрытые файлы", yes(c.show_hidden)),
             ("Восстанавливать окна", yes(c.restore)),
+            ("Часы на рабочем столе", yes(c.widget)),
         ];
         let [header, list, footer] = Layout::vertical([
             Constraint::Length(1),

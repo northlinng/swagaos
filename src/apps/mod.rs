@@ -1,13 +1,17 @@
 //! Приложения в окнах. Каждое реализует [`Applet`].
 
+pub mod calc;
+pub mod calendar;
 pub mod files;
 pub mod git;
 pub mod monitor;
 pub mod notes;
+pub mod panel;
 pub mod settings;
 pub mod store;
 pub mod update;
 pub mod tabs;
+pub mod tasks;
 pub mod terminal;
 
 use std::any::Any;

@@ -9,14 +9,18 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::{Position, Rect};
 
+use crate::apps::calc::Calc;
+use crate::apps::calendar::Calendar;
 use crate::apps::files::Files;
 use crate::apps::git::Git;
 use crate::apps::monitor::Monitor;
 use crate::apps::notes::Notes;
+use crate::apps::panel::{Kind, Panel};
 use crate::apps::settings::Settings;
 use crate::apps::store::Store;
 use crate::apps::update::Update;
 use crate::apps::tabs::Tabs;
+use crate::apps::tasks::Tasks;
 use crate::apps::terminal::Program;
 use crate::apps::{Applet, Ctx, Request};
 use crate::catalog;
@@ -38,6 +42,12 @@ pub enum Action {
     Settings,
     Update,
     Store,
+    Calc,
+    Calendar,
+    Tasks,
+    Services,
+    Docker,
+    Ssh,
     Apps,
     Clipboard,
     Projects,
@@ -63,6 +73,12 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Settings, "Настройки", "Alt+,"),
     (Action::Update, "Обновление TuffOS", "Alt+U"),
     (Action::Store, "Стор", "Alt+S"),
+    (Action::Calc, "Калькулятор", "Alt+C"),
+    (Action::Calendar, "Календарь", "Alt+K"),
+    (Action::Tasks, "Дела", "Alt+L"),
+    (Action::Services, "Службы systemd", "Alt+E"),
+    (Action::Docker, "Docker", "Alt+X"),
+    (Action::Ssh, "SSH-серверы", "Alt+R"),
     (Action::Apps, "Все приложения", "Alt+P"),
     (Action::Clipboard, "История буфера", "Alt+V"),
     (Action::Projects, "Переключить проект", "Alt+O"),
@@ -79,7 +95,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
 ];
 
 /// Встроенные приложения: ключ для дока, подпись и действие.
-pub const BUILTIN: [(&str, &str, Action); 8] = [
+pub const BUILTIN: [(&str, &str, Action); 14] = [
     ("terminal", ">_ Терминал", Action::Terminal),
     ("files", "▸ Файлы", Action::Files),
     ("git", "⎇ Git", Action::Git),
@@ -88,6 +104,12 @@ pub const BUILTIN: [(&str, &str, Action); 8] = [
     ("monitor", "▤ Монитор", Action::Monitor),
     ("settings", "⚙ Настройки", Action::Settings),
     ("update", "↻ Обновить", Action::Update),
+    ("calc", "∑ Калькулятор", Action::Calc),
+    ("calendar", "▦ Календарь", Action::Calendar),
+    ("tasks", "☑ Дела", Action::Tasks),
+    ("services", "⚒ Службы", Action::Services),
+    ("docker", "▣ Docker", Action::Docker),
+    ("ssh", "⇄ SSH", Action::Ssh),
 ];
 
 /// Кликабельная область панели или дока.
@@ -234,8 +256,13 @@ impl App {
                 "monitor" => self.run(Action::Monitor),
                 "settings" => self.run(Action::Settings),
                 "update" => self.run(Action::Update),
-                "update" => self.run(Action::Update),
                 "store" => self.run(Action::Store),
+                "calc" => self.run(Action::Calc),
+                "calendar" => self.run(Action::Calendar),
+                "tasks" => self.run(Action::Tasks),
+                "services" => self.run(Action::Services),
+                "docker" => self.run(Action::Docker),
+                "ssh" => self.run(Action::Ssh),
                 _ => {}
             }
             if self.wm.windows.len() > before {
@@ -287,6 +314,19 @@ impl App {
                 let applet = make(self);
                 self.open(Box::new(applet));
             }
+        }
+    }
+
+    /// Панель одного вида открывается в единственном окне.
+    fn open_panel(&mut self, kind: Kind) {
+        let found = self.wm.windows.iter().find(|w| {
+            w.content
+                .session()
+                .is_some_and(|(k, _)| Kind::from_key(k) == Some(kind))
+        });
+        match found.map(|w| w.id) {
+            Some(id) => self.wm.raise(id),
+            None => self.open(Box::new(Panel::new(kind))),
         }
     }
 
@@ -373,6 +413,12 @@ impl App {
                 self.open_single(|app| Notes::open(app.config_dir.join("notes.md")));
             }
             Action::Monitor => self.open_single(|_| Monitor::default()),
+            Action::Calc => self.open_single(|_| Calc::default()),
+            Action::Calendar => self.open_single(|_| Calendar::default()),
+            Action::Tasks => self.open_single(|app| Tasks::open(app.config_dir.join("tasks.txt"))),
+            Action::Services => self.open_panel(Kind::Services),
+            Action::Docker => self.open_panel(Kind::Docker),
+            Action::Ssh => self.open_panel(Kind::Ssh),
             Action::Settings => self.open_single(|_| Settings::default()),
             Action::Update => self.open_single(|_| Update::default()),
             Action::Close => {
@@ -479,6 +525,12 @@ impl App {
             KeyCode::Char('m') => Action::Monitor,
             KeyCode::Char(',') => Action::Settings,
             KeyCode::Char('s') => Action::Store,
+            KeyCode::Char('c') => Action::Calc,
+            KeyCode::Char('k') => Action::Calendar,
+            KeyCode::Char('l') => Action::Tasks,
+            KeyCode::Char('e') => Action::Services,
+            KeyCode::Char('x') => Action::Docker,
+            KeyCode::Char('r') => Action::Ssh,
             KeyCode::Char('p') => Action::Apps,
             KeyCode::Char('v') => Action::Clipboard,
             KeyCode::Char('o') => Action::Projects,

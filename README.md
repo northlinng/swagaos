@@ -25,12 +25,11 @@ and traffic-light buttons. In a terminal. Yes, really.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/northlinng/tuffos/main/install.sh | sh
-tuffos
 ```
 
-Still reading? Run it. The installer grabs the latest release binary and checks its SHA-256.
-Open **Update Center** inside TuffOS any time to update without leaving the desktop.
-No release yet? It builds from source (Rust 1.88+ and a C linker).
+**That's it. That's the install.** It downloads, checks SHA-256 and launches. No Rust, no root, no compiling.
+
+Linux x86_64 and ARM64. Update from inside: open **Update Center** in TuffOS, or run the same line again.
 
 ## PROOF, NOT PROMISES
 
@@ -70,10 +69,16 @@ A real screen, trimmed to fit:
 | **Store** | 56 tools and ready-made packs via apt, dnf, pacman, brew and npm |
 | **Monitor** | CPU, RAM, open TCP ports, processes. Kill what annoys you |
 | **Notes** | Autosaved. Your 3 a.m. ideas survive |
-| **Settings** | Themes, accents, wallpapers, editor |
+| **Services** | systemd units: failed ones on top, start, stop, restart, logs |
+| **Docker** | Containers: logs, shell inside, start, stop, remove |
+| **SSH** | Hosts from `~/.ssh/config`, Enter and you are in |
+| **Calculator** | Real expressions: `sqrt(16)^2`, `pi`, `ans`, history |
+| **Calendar** | Month view, flip through years |
+| **Tasks** | A to-do list that survives restarts |
+| **Settings** | Themes, accents, wallpapers, editor, desktop clock |
 
 Plus: session restore, clipboard history, project switcher, your own apps in the dock,
-and image wallpapers in true pixels on Kitty, Ghostty and WezTerm (half-blocks elsewhere).
+a big clock on the desktop, and image wallpapers in true pixels on Kitty, Ghostty and WezTerm (half-blocks elsewhere).
 
 ## BETTER WITH N.SUITE
 
@@ -98,6 +103,7 @@ Neither one needs the other.
 | `Alt+1..4` / `Alt+Shift+1..4` | Go to workspace / send window there |
 | `Alt+Enter` / `Alt+\` / `Alt+PageDown` | Terminal: new tab / split / next tab |
 | `Alt+P` / `Alt+V` / `Alt+O` | All apps (`Tab` pins) / clipboard / projects |
+| `Alt+C` `K` `L` `E` `X` `R` | Calculator, Calendar, Tasks, Services, Docker, SSH |
 | `Alt+Q` / `Alt+B` | Quick settings / next wallpaper |
 | `Ctrl+Q` | Quit (but why) |
 
@@ -106,7 +112,7 @@ Drag a window by its title. Resize from the bottom-right corner.
 ## THE FINE PRINT
 
 - **Linux only.**
-- Young project, version 0.7. Expect rough edges, report them.
+- Young project, version 0.8. Expect rough edges, report them.
 - Settings, notes and session live in `~/.config/tuffos/`. Custom wallpapers go to
   `~/.config/tuffos/wallpapers/` (PNG, JPEG, WebP).
 - `tuffos --fresh` starts with a clean desktop.
