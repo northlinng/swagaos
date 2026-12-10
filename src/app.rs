@@ -11,6 +11,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::apps::calc::Calc;
 use crate::apps::calendar::Calendar;
+use crate::apps::disk::Disk;
 use crate::apps::files::Files;
 use crate::apps::git::Git;
 use crate::apps::monitor::Monitor;
@@ -48,6 +49,9 @@ pub enum Action {
     Services,
     Docker,
     Ssh,
+    Ports,
+    Logs,
+    Disk,
     Apps,
     Clipboard,
     Projects,
@@ -79,6 +83,9 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
     (Action::Services, "Службы systemd", "Alt+E"),
     (Action::Docker, "Docker", "Alt+X"),
     (Action::Ssh, "SSH-серверы", "Alt+R"),
+    (Action::Ports, "Открытые порты", "Alt+Y"),
+    (Action::Logs, "Журналы", "Alt+A"),
+    (Action::Disk, "Анализатор диска", ""),
     (Action::Apps, "Все приложения", "Alt+P"),
     (Action::Clipboard, "История буфера", "Alt+V"),
     (Action::Projects, "Переключить проект", "Alt+O"),
@@ -95,7 +102,7 @@ pub const COMMANDS: &[(Action, &str, &str)] = &[
 ];
 
 /// Встроенные приложения: ключ для дока, подпись и действие.
-pub const BUILTIN: [(&str, &str, Action); 14] = [
+pub const BUILTIN: [(&str, &str, Action); 17] = [
     ("terminal", ">_ Терминал", Action::Terminal),
     ("files", "▸ Файлы", Action::Files),
     ("git", "⎇ Git", Action::Git),
@@ -110,6 +117,9 @@ pub const BUILTIN: [(&str, &str, Action); 14] = [
     ("services", "⚒ Службы", Action::Services),
     ("docker", "▣ Docker", Action::Docker),
     ("ssh", "⇄ SSH", Action::Ssh),
+    ("ports", "◉ Порты", Action::Ports),
+    ("logs", "≡ Журналы", Action::Logs),
+    ("disk", "◔ Диск", Action::Disk),
 ];
 
 /// Кликабельная область панели или дока.
@@ -263,6 +273,9 @@ impl App {
                 "services" => self.run(Action::Services),
                 "docker" => self.run(Action::Docker),
                 "ssh" => self.run(Action::Ssh),
+                "ports" => self.run(Action::Ports),
+                "logs" => self.run(Action::Logs),
+                "disk" => self.run(Action::Disk),
                 _ => {}
             }
             if self.wm.windows.len() > before {
@@ -419,6 +432,9 @@ impl App {
             Action::Services => self.open_panel(Kind::Services),
             Action::Docker => self.open_panel(Kind::Docker),
             Action::Ssh => self.open_panel(Kind::Ssh),
+            Action::Ports => self.open_panel(Kind::Ports),
+            Action::Logs => self.open_panel(Kind::Logs),
+            Action::Disk => self.open_single(|_| Disk::open(crate::config::home_dir())),
             Action::Settings => self.open_single(|_| Settings::default()),
             Action::Update => self.open_single(|_| Update::default()),
             Action::Close => {
@@ -531,6 +547,9 @@ impl App {
             KeyCode::Char('e') => Action::Services,
             KeyCode::Char('x') => Action::Docker,
             KeyCode::Char('r') => Action::Ssh,
+            KeyCode::Char('y') => Action::Ports,
+            KeyCode::Char('a') => Action::Logs,
+            KeyCode::Char('u') => Action::Update,
             KeyCode::Char('p') => Action::Apps,
             KeyCode::Char('v') => Action::Clipboard,
             KeyCode::Char('o') => Action::Projects,

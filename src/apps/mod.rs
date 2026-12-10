@@ -2,6 +2,7 @@
 
 pub mod calc;
 pub mod calendar;
+pub mod disk;
 pub mod files;
 pub mod git;
 pub mod monitor;

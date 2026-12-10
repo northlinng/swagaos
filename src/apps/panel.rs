@@ -20,6 +20,8 @@ pub enum Kind {
     Services,
     Docker,
     Ssh,
+    Ports,
+    Logs,
 }
 
 /// Действие над строкой: клавиша, подпись, нужен ли вопрос «точно?» и сборка команды.
@@ -102,6 +104,25 @@ const DOCKER: &[Action] = &[
     },
 ];
 
+const PORTS: &[Action] = &[Action {
+    key: 'x',
+    label: "завершить процесс",
+    ask: true,
+    build: |id, sudo| format!("{sudo}kill {id}"),
+}];
+
+const LOGS: &[Action] = &[Action {
+    key: 'f',
+    label: "следить",
+    ask: false,
+    build: |id, _| match id {
+        "@journal" => "journalctl -f".into(),
+        "@errors" => "journalctl -p err -b -f".into(),
+        "@boot" => "journalctl -b --no-pager | tail -n 300".into(),
+        file => format!("tail -n 200 -f /var/log/{file}"),
+    },
+}];
+
 const SSH: &[Action] = &[Action {
     key: 'c',
     label: "подключиться",
@@ -115,6 +136,8 @@ impl Kind {
             Kind::Services => SERVICES,
             Kind::Docker => DOCKER,
             Kind::Ssh => SSH,
+            Kind::Ports => PORTS,
+            Kind::Logs => LOGS,
         }
     }
 
@@ -123,6 +146,8 @@ impl Kind {
             Kind::Services => "Службы",
             Kind::Docker => "Docker",
             Kind::Ssh => "SSH",
+            Kind::Ports => "Порты",
+            Kind::Logs => "Журналы",
         }
     }
 
@@ -131,13 +156,21 @@ impl Kind {
             Kind::Services => "services",
             Kind::Docker => "docker",
             Kind::Ssh => "ssh",
+            Kind::Ports => "ports",
+            Kind::Logs => "logs",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        [Kind::Services, Kind::Docker, Kind::Ssh]
-            .into_iter()
-            .find(|k| k.key() == key)
+        [
+            Kind::Services,
+            Kind::Docker,
+            Kind::Ssh,
+            Kind::Ports,
+            Kind::Logs,
+        ]
+        .into_iter()
+        .find(|k| k.key() == key)
     }
 }
 
@@ -214,6 +247,75 @@ fn parse_docker(text: &str) -> Vec<Row> {
         .collect()
 }
 
+/// `ss -tulpnH`: протокол, адрес, процесс. Без прав root процессы чужих сокетов не видны.
+fn parse_ports(text: &str) -> Vec<Row> {
+    let mut rows: Vec<(u32, Row)> = text
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let (proto, local) = (*f.first()?, *f.get(4)?);
+            let proc = f
+                .iter()
+                .find(|w| w.starts_with("users:"))
+                .copied()
+                .unwrap_or("");
+            let name = proc.split('"').nth(1).unwrap_or("-");
+            let pid = proc
+                .split("pid=")
+                .nth(1)
+                .map(|p| {
+                    p.chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                })
+                .unwrap_or_default();
+            let port: u32 = local.rsplit(':').next()?.parse().unwrap_or(0);
+            Some((
+                port,
+                Row {
+                    id: pid.clone(),
+                    text: format!(" ◉ {local:<26} {proto:<5} {name:<18} {pid}"),
+                },
+            ))
+        })
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    rows.into_iter().map(|r| r.1).collect()
+}
+
+fn logs() -> Vec<Row> {
+    let mut rows = vec![
+        Row {
+            id: "@journal".into(),
+            text: " ≡ журнал системы (живой)".into(),
+        },
+        Row {
+            id: "@errors".into(),
+            text: " ✗ только ошибки с загрузки".into(),
+        },
+        Row {
+            id: "@boot".into(),
+            text: " ▸ всё с последней загрузки".into(),
+        },
+    ];
+    let mut files: Vec<String> = std::fs::read_dir("/var/log")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_file() && std::fs::File::open(e.path()).is_ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| safe(n) && !n.ends_with(".gz") && !n.ends_with(".xz"))
+        // Двоичные журналы входов не читаются глазами.
+        .filter(|n| !matches!(n.as_str(), "btmp" | "wtmp" | "lastlog" | "faillog"))
+        .collect();
+    files.sort();
+    rows.extend(files.into_iter().map(|n| Row {
+        text: format!(" ▤ /var/log/{n}"),
+        id: n,
+    }));
+    rows
+}
+
 fn parse_ssh(text: &str) -> Vec<Row> {
     let mut rows = Vec::new();
     for line in text.lines() {
@@ -282,6 +384,8 @@ impl Panel {
                 ],
             )
             .map(|t| parse_docker(&t)),
+            Kind::Ports => output("ss", &["-tulpnH"]).map(|t| parse_ports(&t)),
+            Kind::Logs => Ok(logs()),
             Kind::Ssh => std::fs::read_to_string(&self.ssh_config)
                 .map(|t| parse_ssh(&t))
                 .map_err(|_| "Нет ~/.ssh/config. Добавьте туда строки Host".to_string()),
@@ -304,10 +408,13 @@ impl Panel {
             return Request::None;
         };
         let action = &self.kind.actions()[index];
+        if row.id.is_empty() {
+            return Request::Notify("Для этой строки нет процесса (нужен root)".into());
+        }
         if !safe(&row.id) {
             return Request::Notify("Имя содержит странные символы, действие отключено".into());
         }
-        let sudo = if self.kind == Kind::Services && !catalog::is_root() {
+        let sudo = if matches!(self.kind, Kind::Services | Kind::Ports) && !catalog::is_root() {
             "sudo "
         } else {
             ""
@@ -447,6 +554,16 @@ mod tests {
         let rows = parse_ssh("Host *\n  User x\nHost vps home\n  HostName 1.2.3.4\nhost !bad\n");
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["vps", "home"]);
+    }
+
+    #[test]
+    fn ports_show_process_and_sort_by_port() {
+        let text = "tcp LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:((\"nginx\",pid=812,fd=6))\n\
+                    tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n";
+        let rows = parse_ports(text);
+        assert_eq!(rows[0].id, "");
+        assert_eq!(rows[1].id, "812");
+        assert!(rows[1].text.contains("nginx"));
     }
 
     #[test]

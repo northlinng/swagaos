@@ -72,6 +72,9 @@ A real screen, trimmed to fit:
 | **Services** | systemd units: failed ones on top, start, stop, restart, logs |
 | **Docker** | Containers: logs, shell inside, start, stop, remove |
 | **SSH** | Hosts from `~/.ssh/config`, Enter and you are in |
+| **Disk** | What ate your space: biggest folders first, dive in, climb out |
+| **Ports** | Who listens on what, kill the culprit |
+| **Logs** | `journalctl` and `/var/log` files, live |
 | **Calculator** | Real expressions: `sqrt(16)^2`, `pi`, `ans`, history |
 | **Calendar** | Month view, flip through years |
 | **Tasks** | A to-do list that survives restarts |
@@ -103,7 +106,7 @@ Neither one needs the other.
 | `Alt+1..4` / `Alt+Shift+1..4` | Go to workspace / send window there |
 | `Alt+Enter` / `Alt+\` / `Alt+PageDown` | Terminal: new tab / split / next tab |
 | `Alt+P` / `Alt+V` / `Alt+O` | All apps (`Tab` pins) / clipboard / projects |
-| `Alt+C` `K` `L` `E` `X` `R` | Calculator, Calendar, Tasks, Services, Docker, SSH |
+| `Alt+C` `K` `L` `E` `X` `R` `Y` `A` | Calculator, Calendar, Tasks, Services, Docker, SSH, Ports, Logs |
 | `Alt+Q` / `Alt+B` | Quick settings / next wallpaper |
 | `Ctrl+Q` | Quit (but why) |
 
@@ -112,7 +115,7 @@ Drag a window by its title. Resize from the bottom-right corner.
 ## THE FINE PRINT
 
 - **Linux only.**
-- Young project, version 0.8. Expect rough edges, report them.
+- Young project, version 0.9. Expect rough edges, report them.
 - Settings, notes and session live in `~/.config/tuffos/`. Custom wallpapers go to
   `~/.config/tuffos/wallpapers/` (PNG, JPEG, WebP).
 - `tuffos --fresh` starts with a clean desktop.
