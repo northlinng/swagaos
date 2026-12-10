@@ -9,10 +9,10 @@ pub mod notes;
 pub mod panel;
 pub mod settings;
 pub mod store;
-pub mod update;
 pub mod tabs;
 pub mod tasks;
 pub mod terminal;
+pub mod update;
 
 use std::any::Any;
 use std::path::PathBuf;

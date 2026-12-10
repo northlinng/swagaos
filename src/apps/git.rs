@@ -276,7 +276,10 @@ impl Applet for Git {
         let mut header = vec![Span::styled(format!(" ⎇ {}   ", self.branch), bar.fg(DIM))];
         for (label, view) in tabs {
             let style = if self.view == view {
-                Style::new().fg(ctx.config.accent_color()).bg(PANEL).add_modifier(Modifier::BOLD)
+                Style::new()
+                    .fg(ctx.config.accent_color())
+                    .bg(PANEL)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 bar.fg(DIM)
             };
@@ -412,10 +415,10 @@ impl Applet for Git {
             } else {
                 None
             };
-            if let Some(view) = next {
-                if self.view != view {
-                    self.show(view);
-                }
+            if let Some(view) = next
+                && self.view != view
+            {
+                self.show(view);
             }
         } else {
             let row = self.offset + usize::from(at.y - 1);

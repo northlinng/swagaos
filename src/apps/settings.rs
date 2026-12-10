@@ -4,8 +4,8 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
-use ratatui::widgets::Paragraph;
 use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 
 use super::{Applet, Ctx, Request, draw_list, step};
 use crate::config::{Config, EDITORS};
@@ -70,7 +70,8 @@ impl Applet for Settings {
             Constraint::Length(1),
             Constraint::Min(0),
             Constraint::Length(1),
-        ]).areas(area);
+        ])
+        .areas(area);
         let accent = c.accent_color();
         f.render_widget(
             Paragraph::new("  ПЕРСОНАЛИЗАЦИЯ  ·  Выбери параметр и измени его стрелками")

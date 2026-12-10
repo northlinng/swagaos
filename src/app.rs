@@ -18,10 +18,10 @@ use crate::apps::notes::Notes;
 use crate::apps::panel::{Kind, Panel};
 use crate::apps::settings::Settings;
 use crate::apps::store::Store;
-use crate::apps::update::Update;
 use crate::apps::tabs::Tabs;
 use crate::apps::tasks::Tasks;
 use crate::apps::terminal::Program;
+use crate::apps::update::Update;
 use crate::apps::{Applet, Ctx, Request};
 use crate::catalog;
 use crate::clipboard::{self, History};
@@ -853,9 +853,15 @@ impl App {
             } else if self.picker.as_ref().is_some_and(|_| {
                 let width = 60.min(screen.width);
                 let height = (self.picker.as_ref().unwrap().matches().len() as u16 + 4)
-                    .clamp(5, 24).min(screen.height);
-                Rect::new((screen.width - width) / 2, (screen.height - height) / 3, width, height)
-                    .contains(at)
+                    .clamp(5, 24)
+                    .min(screen.height);
+                Rect::new(
+                    (screen.width - width) / 2,
+                    (screen.height - height) / 3,
+                    width,
+                    height,
+                )
+                .contains(at)
             }) {
                 // Clicked the picker frame or its search field; keep it open.
             } else {

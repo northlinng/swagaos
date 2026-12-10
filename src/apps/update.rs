@@ -34,13 +34,15 @@ impl Applet for Update {
         self.button_y = footer.y;
         let accent = ctx.config.accent_color();
         f.render_widget(
-            Paragraph::new("  TUFFOS UPDATE CENTER")
-                .style(Style::new().bg(PANEL).fg(accent)),
+            Paragraph::new("  TUFFOS UPDATE CENTER").style(Style::new().bg(PANEL).fg(accent)),
             header,
         );
         let lines = vec![
             Line::from(""),
-            Line::from(format!("  Installed version   {}", env!("CARGO_PKG_VERSION"))),
+            Line::from(format!(
+                "  Installed version   {}",
+                env!("CARGO_PKG_VERSION")
+            )),
             Line::from("  Source               github.com/northlinng/tuffos"),
             Line::from(""),
             Line::from("  Update TuffOS to the latest available build."),
